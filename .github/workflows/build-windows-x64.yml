@@ -1,6 +1,6 @@
 name: Build - Windows x64 (StarCore Edition)
 permissions:
-  contents: read
+  contents: write
 
 on:
   push:
@@ -61,8 +61,26 @@ jobs:
       - name: Upload Portable ZIP (Windows x64)
         uses: actions/upload-artifact@v6
         with:
-          name: Moonlight-StarCore-Windows-x64-${{ steps.version.outputs.version }}
+          name: Moonlight-StarCore-Portable-x64-${{ steps.version.outputs.version }}
           path: |
-            build/installer-release/Moonlight-VPlus-Portable-x64-*.zip
-            build/build-x64-release/Moonlight.msi
+            build/installer-x64-release/Moonlight-VPlus-Portable-x64-*.zip
           if-no-files-found: error
+
+      - name: Publish GitHub Release (Portable ZIP)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $zip = Get-ChildItem -Path "build/installer-x64-release/Moonlight-VPlus-Portable-x64-*.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Portable ZIP not found" }
+          $tag = "v6.5.12-starcore-m4"
+          $notes = @"
+          Moonlight StarCore PC (Windows x64 免安装绿色版，解压即用，内置完整 Qt6 与 VC 运行库，不修改注册表)。
+
+          - **M1**：StarCore 主机显示器切换 & HDR 开关、剪贴板收发
+          - **M2**：StarCore 文件传输、UDP Opus 麦克风上行、虚拟显示器模式、紧凑单行性能 HUD
+          - **M3**：Windows 全屏边缘手势穿透、快捷键独立开关、跨网段主机发现 (EasyTier / VPN)
+          - **M4**：StarCore 分辨率/刷新率与 DPI 缩放动态调节、剪贴板自动同步、自定义快捷键改键、全简体中文化
+          "@
+          gh release delete $tag --yes 2>$null
+          gh release create $tag $zip.FullName --target $env:GITHUB_SHA --title "Moonlight StarCore PC ($tag)" --notes $notes
