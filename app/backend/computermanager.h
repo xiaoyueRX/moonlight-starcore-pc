@@ -227,6 +227,8 @@ public:
 
     Q_INVOKABLE void addNewHostManually(QString address);
 
+    Q_INVOKABLE void scanCustomSubnets(const QString& subnetsText);
+
     void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress());
 
     QString generatePinString();

@@ -64,6 +64,13 @@
 #define SER_SHOWPERFOVERLAY "showperfoverlay"
 #define SER_COMPACTPERFOVERLAY "compactperfoverlay"
 #define SER_STARCOREVDDMODE "starcorevddmode"
+#define SER_CUSTOMSUBNETS "customsubnets"
+#define SER_SHORTCUTQUIT "shortcutquit"
+#define SER_SHORTCUTSTATS "shortcutstats"
+#define SER_SHORTCUTMOUSE "shortcutmouse"
+#define SER_SHORTCUTMINIMIZE "shortcutminimize"
+#define SER_SHORTCUTFULLSCREEN "shortcutfullscreen"
+#define SER_SHORTCUTUNGRAB "shortcutungrab"
 #define SER_SWAPMOUSEBUTTONS "swapmousebuttons"
 #define SER_SWAPWINALTKEYS "swapwinaltkeys"
 #define SER_MUTEONFOCUSLOSS "muteonfocusloss"
@@ -376,6 +383,13 @@ void StreamingPreferences::reload()
     showPerformanceOverlay = settings.value(SER_SHOWPERFOVERLAY, false).toBool();
     compactPerformanceOverlay = settings.value(SER_COMPACTPERFOVERLAY, false).toBool();
     starCoreVirtualDisplayMode = settings.value(SER_STARCOREVDDMODE, -1).toInt();
+    customSubnets = settings.value(SER_CUSTOMSUBNETS, QString()).toString();
+    shortcutQuitEnabled = settings.value(SER_SHORTCUTQUIT, true).toBool();
+    shortcutStatsEnabled = settings.value(SER_SHORTCUTSTATS, true).toBool();
+    shortcutMouseModeEnabled = settings.value(SER_SHORTCUTMOUSE, true).toBool();
+    shortcutMinimizeEnabled = settings.value(SER_SHORTCUTMINIMIZE, true).toBool();
+    shortcutFullscreenEnabled = settings.value(SER_SHORTCUTFULLSCREEN, true).toBool();
+    shortcutUngrabEnabled = settings.value(SER_SHORTCUTUNGRAB, true).toBool();
     packetSize = settings.value(SER_PACKETSIZE, 0).toInt();
     swapMouseButtons = settings.value(SER_SWAPMOUSEBUTTONS, false).toBool();
     swapWinAltKeys = settings.value(SER_SWAPWINALTKEYS, false).toBool();
@@ -906,6 +920,13 @@ void StreamingPreferences::save()
     settings.setValue(SER_SHOWPERFOVERLAY, showPerformanceOverlay);
     settings.setValue(SER_COMPACTPERFOVERLAY, compactPerformanceOverlay);
     settings.setValue(SER_STARCOREVDDMODE, starCoreVirtualDisplayMode);
+    settings.setValue(SER_CUSTOMSUBNETS, customSubnets);
+    settings.setValue(SER_SHORTCUTQUIT, shortcutQuitEnabled);
+    settings.setValue(SER_SHORTCUTSTATS, shortcutStatsEnabled);
+    settings.setValue(SER_SHORTCUTMOUSE, shortcutMouseModeEnabled);
+    settings.setValue(SER_SHORTCUTMINIMIZE, shortcutMinimizeEnabled);
+    settings.setValue(SER_SHORTCUTFULLSCREEN, shortcutFullscreenEnabled);
+    settings.setValue(SER_SHORTCUTUNGRAB, shortcutUngrabEnabled);
     settings.setValue(SER_AUDIOCFG, static_cast<int>(audioConfig));
     settings.setValue(SER_HDR, enableHdr);
     settings.setValue(SER_HDRMODE, static_cast<int>(hdrMode));

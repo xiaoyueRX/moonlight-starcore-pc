@@ -23,7 +23,11 @@
 #ifdef Q_OS_WIN32
 #include <Windows.h>
 #include <Imm.h>
+#include <Shobjidl.h>
+#include <propkey.h>
 #pragma comment(lib, "imm32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 #endif
 
 namespace {
@@ -195,27 +199,27 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_SpecialKeyCombos[KeyComboQuit].keyCombo = KeyComboQuit;
     m_SpecialKeyCombos[KeyComboQuit].keyCode = SDLK_q;
     m_SpecialKeyCombos[KeyComboQuit].scanCode = SDL_SCANCODE_Q;
-    m_SpecialKeyCombos[KeyComboQuit].enabled = true;
+    m_SpecialKeyCombos[KeyComboQuit].enabled = prefs.shortcutQuitEnabled;
 
     m_SpecialKeyCombos[KeyComboUngrabInput].keyCombo = KeyComboUngrabInput;
     m_SpecialKeyCombos[KeyComboUngrabInput].keyCode = SDLK_z;
     m_SpecialKeyCombos[KeyComboUngrabInput].scanCode = SDL_SCANCODE_Z;
-    m_SpecialKeyCombos[KeyComboUngrabInput].enabled = WMUtils::isRunningDesktopEnvironment();
+    m_SpecialKeyCombos[KeyComboUngrabInput].enabled = WMUtils::isRunningDesktopEnvironment() && prefs.shortcutUngrabEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleFullScreen].keyCombo = KeyComboToggleFullScreen;
     m_SpecialKeyCombos[KeyComboToggleFullScreen].keyCode = SDLK_x;
     m_SpecialKeyCombos[KeyComboToggleFullScreen].scanCode = SDL_SCANCODE_X;
-    m_SpecialKeyCombos[KeyComboToggleFullScreen].enabled = WMUtils::isRunningDesktopEnvironment();
+    m_SpecialKeyCombos[KeyComboToggleFullScreen].enabled = WMUtils::isRunningDesktopEnvironment() && prefs.shortcutFullscreenEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleStatsOverlay].keyCombo = KeyComboToggleStatsOverlay;
     m_SpecialKeyCombos[KeyComboToggleStatsOverlay].keyCode = SDLK_s;
     m_SpecialKeyCombos[KeyComboToggleStatsOverlay].scanCode = SDL_SCANCODE_S;
-    m_SpecialKeyCombos[KeyComboToggleStatsOverlay].enabled = true;
+    m_SpecialKeyCombos[KeyComboToggleStatsOverlay].enabled = prefs.shortcutStatsEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleMouseMode].keyCombo = KeyComboToggleMouseMode;
     m_SpecialKeyCombos[KeyComboToggleMouseMode].keyCode = SDLK_m;
     m_SpecialKeyCombos[KeyComboToggleMouseMode].scanCode = SDL_SCANCODE_M;
-    m_SpecialKeyCombos[KeyComboToggleMouseMode].enabled = true;
+    m_SpecialKeyCombos[KeyComboToggleMouseMode].enabled = prefs.shortcutMouseModeEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleCursorHide].keyCombo = KeyComboToggleCursorHide;
     m_SpecialKeyCombos[KeyComboToggleCursorHide].keyCode = SDLK_c;
@@ -225,7 +229,7 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_SpecialKeyCombos[KeyComboToggleMinimize].keyCombo = KeyComboToggleMinimize;
     m_SpecialKeyCombos[KeyComboToggleMinimize].keyCode = SDLK_d;
     m_SpecialKeyCombos[KeyComboToggleMinimize].scanCode = SDL_SCANCODE_D;
-    m_SpecialKeyCombos[KeyComboToggleMinimize].enabled = WMUtils::isRunningDesktopEnvironment();
+    m_SpecialKeyCombos[KeyComboToggleMinimize].enabled = WMUtils::isRunningDesktopEnvironment() && prefs.shortcutMinimizeEnabled;
 
     m_SpecialKeyCombos[KeyComboPasteText].keyCombo = KeyComboPasteText;
     m_SpecialKeyCombos[KeyComboPasteText].keyCode = SDLK_v;
@@ -400,6 +404,27 @@ void SdlInputHandler::setWindow(SDL_Window* window, bool videoStretched)
     m_Window = window;
     m_VideoStretched = videoStretched;
     m_DisabledTouchFeedback = false;
+
+#ifdef Q_OS_WIN32
+    // Keep Windows from consuming edge swipes (Action Center, Widgets, Task View)
+    // while fullscreen, so those touches reach the host instead (from Nonary/moonlight-qt).
+    SDL_SysWMinfo wmInfo;
+    SDL_VERSION(&wmInfo.version);
+    if (window != nullptr && SDL_GetWindowWMInfo(window, &wmInfo) && wmInfo.subsystem == SDL_SYSWM_WINDOWS) {
+        static const PROPERTYKEY edgeGestureKey = {
+            { 0x32CE38B2, 0x2C9A, 0x41B1, { 0x9B, 0xC5, 0xB3, 0x78, 0x43, 0x94, 0xAA, 0x44 } }, 2
+        };
+        IPropertyStore* propStore = nullptr;
+        if (SUCCEEDED(SHGetPropertyStoreForWindow(wmInfo.info.win.window, IID_PPV_ARGS(&propStore)))) {
+            PROPVARIANT val;
+            PropVariantInit(&val);
+            val.vt = VT_BOOL;
+            val.boolVal = VARIANT_TRUE;
+            propStore->SetValue(edgeGestureKey, val);
+            propStore->Release();
+        }
+    }
+#endif
 
 #ifdef HAVE_WINDOWS_PEN_INPUT
     initializeWindowsPenInput();

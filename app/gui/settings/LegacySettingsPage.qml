@@ -529,6 +529,48 @@ Column {
         }
 
         ToggleRow {
+            title: qsTr("Shortcut: Quit session (Ctrl+Alt+Shift+Q)")
+            searchKeywords: "Shortcut Quit session"
+            checked: StreamingPreferences.shortcutQuitEnabled
+            onToggled: function(value) { StreamingPreferences.shortcutQuitEnabled = value }
+        }
+
+        ToggleRow {
+            title: qsTr("Shortcut: Toggle stats (Ctrl+Alt+Shift+S)")
+            searchKeywords: "Shortcut Toggle stats"
+            checked: StreamingPreferences.shortcutStatsEnabled
+            onToggled: function(value) { StreamingPreferences.shortcutStatsEnabled = value }
+        }
+
+        ToggleRow {
+            title: qsTr("Shortcut: Toggle mouse mode (Ctrl+Alt+Shift+M)")
+            searchKeywords: "Shortcut Toggle mouse mode"
+            checked: StreamingPreferences.shortcutMouseModeEnabled
+            onToggled: function(value) { StreamingPreferences.shortcutMouseModeEnabled = value }
+        }
+
+        ToggleRow {
+            title: qsTr("Shortcut: Toggle fullscreen (Ctrl+Alt+Shift+X)")
+            searchKeywords: "Shortcut Toggle fullscreen"
+            checked: StreamingPreferences.shortcutFullscreenEnabled
+            onToggled: function(value) { StreamingPreferences.shortcutFullscreenEnabled = value }
+        }
+
+        ToggleRow {
+            title: qsTr("Shortcut: Minimize (Ctrl+Alt+Shift+D)")
+            searchKeywords: "Shortcut Minimize"
+            checked: StreamingPreferences.shortcutMinimizeEnabled
+            onToggled: function(value) { StreamingPreferences.shortcutMinimizeEnabled = value }
+        }
+
+        ToggleRow {
+            title: qsTr("Shortcut: Ungrab input (Ctrl+Alt+Shift+Z)")
+            searchKeywords: "Shortcut Ungrab input"
+            checked: StreamingPreferences.shortcutUngrabEnabled
+            onToggled: function(value) { StreamingPreferences.shortcutUngrabEnabled = value }
+        }
+
+        ToggleRow {
             title: qsTr("Reverse mouse scrolling direction")
             searchKeywords: "Reverse mouse scrolling direction"
             checked: StreamingPreferences.reverseScrollDirection
@@ -938,6 +980,41 @@ Column {
                 ListElement { text: qsTr("Disabled (physical only)"); val: 0 }
                 ListElement { text: qsTr("Extend desktop"); val: 1 }
                 ListElement { text: qsTr("Virtual display only"); val: 2 }
+            }
+        }
+    }
+
+    SettingsCard {
+        searchCategory: "advanced"
+        visible: settingsPage.category === "advanced" && hasVisibleContent
+        title: qsTr("Cross-subnet discovery (EasyTier / VPN)")
+
+        SettingsRow {
+            id: customSubnetsRow
+            title: qsTr("Subnets to scan (/24)")
+            searchKeywords: "Subnets to scan EasyTier VPN"
+            searchFocusTarget: customSubnetsField
+            description: qsTr("Comma-separated /24 subnets (e.g. 10.233.232.0/24, 192.168.1.0/24) to probe port 47989.")
+
+            HardTextField {
+                id: customSubnetsField
+                width: Math.min(360, Math.max(120, customSubnetsRow.width - Theme.spaceMd * 2))
+                placeholderText: "10.233.232.0/24"
+
+                Component.onCompleted: text = StreamingPreferences.customSubnets
+                onEditingFinished: {
+                    StreamingPreferences.customSubnets = text
+                    ComputerManager.scanCustomSubnets(text)
+                }
+
+                Connections {
+                    target: StreamingPreferences
+                    function onCustomSubnetsChanged() {
+                        if (!customSubnetsField.activeFocus) {
+                            customSubnetsField.text = StreamingPreferences.customSubnets
+                        }
+                    }
+                }
             }
         }
     }

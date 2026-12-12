@@ -293,6 +293,13 @@ public:
     Q_PROPERTY(bool showPerformanceOverlay MEMBER showPerformanceOverlay NOTIFY showPerformanceOverlayChanged)
     Q_PROPERTY(bool compactPerformanceOverlay MEMBER compactPerformanceOverlay NOTIFY compactPerformanceOverlayChanged)
     Q_PROPERTY(int starCoreVirtualDisplayMode MEMBER starCoreVirtualDisplayMode NOTIFY starCoreVirtualDisplayModeChanged)
+    Q_PROPERTY(QString customSubnets MEMBER customSubnets NOTIFY customSubnetsChanged)
+    Q_PROPERTY(bool shortcutQuitEnabled MEMBER shortcutQuitEnabled NOTIFY shortcutTogglesChanged)
+    Q_PROPERTY(bool shortcutStatsEnabled MEMBER shortcutStatsEnabled NOTIFY shortcutTogglesChanged)
+    Q_PROPERTY(bool shortcutMouseModeEnabled MEMBER shortcutMouseModeEnabled NOTIFY shortcutTogglesChanged)
+    Q_PROPERTY(bool shortcutMinimizeEnabled MEMBER shortcutMinimizeEnabled NOTIFY shortcutTogglesChanged)
+    Q_PROPERTY(bool shortcutFullscreenEnabled MEMBER shortcutFullscreenEnabled NOTIFY shortcutTogglesChanged)
+    Q_PROPERTY(bool shortcutUngrabEnabled MEMBER shortcutUngrabEnabled NOTIFY shortcutTogglesChanged)
     Q_PROPERTY(AudioConfig audioConfig MEMBER audioConfig NOTIFY audioConfigChanged)
     Q_PROPERTY(VideoCodecConfig videoCodecConfig READ selectedVideoCodec WRITE setVideoCodecConfig
                    NOTIFY videoCodecConfigChanged)
@@ -402,6 +409,13 @@ public:
     bool showPerformanceOverlay;
     bool compactPerformanceOverlay;
     int starCoreVirtualDisplayMode;
+    QString customSubnets;
+    bool shortcutQuitEnabled;
+    bool shortcutStatsEnabled;
+    bool shortcutMouseModeEnabled;
+    bool shortcutMinimizeEnabled;
+    bool shortcutFullscreenEnabled;
+    bool shortcutUngrabEnabled;
     bool swapMouseButtons;
     bool swapWinAltKeys;
     bool muteOnFocusLoss;
@@ -499,6 +513,8 @@ signals:
     void showPerformanceOverlayChanged();
     void compactPerformanceOverlayChanged();
     void starCoreVirtualDisplayModeChanged();
+    void customSubnetsChanged();
+    void shortcutTogglesChanged();
     void mouseButtonsChanged();
     void swapWinAltKeysChanged();
     void muteOnFocusLossChanged();

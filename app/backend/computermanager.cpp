@@ -8,6 +8,10 @@
 #include <QtEndian>
 
 #include <QThread>
+#include <QPointer>
+#include <QTcpSocket>
+#include <QHostAddress>
+#include <QRegularExpression>
 #include <QThreadPool>
 #include <QCoreApplication>
 #include <QRandomGenerator>
@@ -384,6 +388,10 @@ void ComputerManager::startPolling()
     }
     else {
         qWarning() << "mDNS is disabled by user preference";
+    }
+
+    if (!m_Prefs->customSubnets.trimmed().isEmpty()) {
+        scanCustomSubnets(m_Prefs->customSubnets);
     }
 
     // Start polling threads for each known host
@@ -1015,3 +1023,60 @@ QString ComputerManager::generatePinString()
 }
 
 #include "computermanager.moc"
+
+void ComputerManager::scanCustomSubnets(const QString& subnetsText)
+{
+    const QStringList rawEntries = subnetsText.split(QRegularExpression("[,;\\s]+"), Qt::SkipEmptyParts);
+    QStringList prefixes;
+    for (const QString& entry : rawEntries) {
+        QString base = entry.trimmed();
+        const int slash = base.indexOf(QLatin1Char('/'));
+        if (slash > 0) {
+            base = base.left(slash);
+        }
+        const QStringList octets = base.split(QLatin1Char('.'));
+        if (octets.size() >= 3) {
+            bool ok0 = false, ok1 = false, ok2 = false;
+            int a = octets[0].toInt(&ok0);
+            int b = octets[1].toInt(&ok1);
+            int c = octets[2].toInt(&ok2);
+            if (ok0 && ok1 && ok2 && a >= 0 && a <= 255 && b >= 0 && b <= 255 && c >= 0 && c <= 255) {
+                const QString prefix = QStringLiteral("%1.%2.%3.").arg(a).arg(b).arg(c);
+                if (!prefixes.contains(prefix) && prefixes.size() < 4) {
+                    prefixes.append(prefix);
+                }
+            }
+        }
+    }
+    if (prefixes.isEmpty()) {
+        return;
+    }
+
+    QPointer<ComputerManager> self(this);
+    for (const QString& prefix : prefixes) {
+        constexpr int kBatches = 8;
+        for (int batch = 0; batch < kBatches; ++batch) {
+            QThreadPool::globalInstance()->start([self, prefix, batch]() {
+                for (int host = 1 + batch; host <= 254; host += kBatches) {
+                    if (!self) {
+                        return;
+                    }
+                    const QString ip = prefix + QString::number(host);
+                    QTcpSocket sock;
+                    sock.connectToHost(ip, 47989);
+                    if (sock.waitForConnected(80)) {
+                        sock.disconnectFromHost();
+                        if (!self) {
+                            return;
+                        }
+                        QMetaObject::invokeMethod(self.data(), [self, ip]() {
+                            if (self) {
+                                self->addNewHostManually(ip);
+                            }
+                        }, Qt::QueuedConnection);
+                    }
+                }
+            });
+        }
+    }
+}
