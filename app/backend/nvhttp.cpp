@@ -969,3 +969,161 @@ NvHTTP::openJsonConnection(QUrl baseUrl,
 
     return reply;
 }
+
+QNetworkReply*
+NvHTTP::openStarCoreConnection(QString command,
+                               const QByteArray& body,
+                               const QByteArray& contentType,
+                               bool post,
+                               int timeoutMs,
+                               NvLogLevel logLevel)
+{
+    if (m_ReconnectBudget && m_ReconnectBudget->stopped()) {
+        throw QtNetworkReplyException(QNetworkReply::OperationCanceledError, "Reconnect stopped");
+    }
+    Q_ASSERT(m_BaseUrlHttps.port(0) != 0);
+
+    QUrl url(m_BaseUrlHttps);
+    url.setPath("/" + command);
+    url.setQuery("uniqueid=" + (m_UseTrueUid ? IdentityManager::get()->getUniqueId() : QStringLiteral("0123456789ABCDEF")));
+
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+    if (!contentType.isEmpty()) {
+        request.setHeader(QNetworkRequest::ContentTypeHeader, contentType);
+    }
+    request.setSslConfiguration(IdentityManager::get()->getSslConfig());
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+#endif
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
+    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
+#endif
+
+    auto sslErrorsConnection = connect(m_Nam, &QNetworkAccessManager::sslErrors, this, &NvHTTP::handleSslErrors);
+    auto pinnedConnection = PairedCertificate::enforce(m_Nam, this, m_ServerCert);
+    QNetworkReply* reply = post ? m_Nam->post(request, body) : m_Nam->get(request);
+
+    QEventLoop loop;
+    connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit);
+    if (timeoutMs) {
+        QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+    }
+    if (logLevel >= NvLogLevel::NVLL_VERBOSE) {
+        qInfo() << "Executing StarCore request:" << url.toString();
+    }
+    if (!reply->isFinished()) {
+        if (m_ReconnectBudget) {
+            m_ReconnectBudget->waitForRequest(loop);
+        } else {
+            loop.exec(QEventLoop::ExcludeUserInputEvents);
+        }
+    }
+
+    if (!reply->isFinished()) {
+        if (logLevel >= NvLogLevel::NVLL_ERROR) {
+            qWarning() << "Aborting timed out StarCore request for" << url.toString();
+        }
+        reply->abort();
+    }
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 3, 0)
+    m_Nam->clearAccessCache();
+#endif
+    disconnect(sslErrorsConnection);
+    disconnect(pinnedConnection);
+
+    if (url.scheme() == QStringLiteral("https") &&
+        (reply->error() == QNetworkReply::NoError ||
+         !reply->sslConfiguration().peerCertificate().isNull()) &&
+        !PairedCertificate::matches(m_ServerCert, reply->sslConfiguration().peerCertificate())) {
+        delete reply;
+        throw QtNetworkReplyException(QNetworkReply::SslHandshakeFailedError,
+                                      "Server certificate mismatch");
+    }
+
+    int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (httpStatus >= 300 && httpStatus < 400) {
+        delete reply;
+        throw GfeHttpResponseException(httpStatus, "Host API redirects are not allowed");
+    }
+    if (httpStatus >= 400) {
+        QString errorText = QString::fromUtf8(reply->readAll());
+        delete reply;
+        throw GfeHttpResponseException(httpStatus, errorText);
+    }
+    if (reply->error() != QNetworkReply::NoError) {
+        auto err = reply->error();
+        auto errStr = reply->errorString();
+        delete reply;
+        if (err == QNetworkReply::OperationCanceledError) {
+            throw QtNetworkReplyException(QNetworkReply::TimeoutError, "Request timed out");
+        }
+        throw QtNetworkReplyException(err, errStr);
+    }
+
+    return reply;
+}
+
+QJsonObject
+NvHTTP::getStarCoreDisplayDevices(int timeoutMs)
+{
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("display-devices"), QByteArray(), QByteArray(), false, timeoutMs);
+    QByteArray response = reply->readAll();
+    delete reply;
+
+    QJsonParseError parseError;
+    QJsonDocument doc = QJsonDocument::fromJson(response, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        throw GfeHttpResponseException(-1, "Malformed StarCore display-devices JSON");
+    }
+    return doc.object();
+}
+
+QJsonObject
+NvHTTP::applyStarCoreDisplayAction(const QJsonObject& payload, int timeoutMs)
+{
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("display-devices"),
+        QJsonDocument(payload).toJson(QJsonDocument::Compact),
+        QByteArrayLiteral("application/json"),
+        true,
+        timeoutMs);
+    QByteArray response = reply->readAll();
+    delete reply;
+
+    QJsonParseError parseError;
+    QJsonDocument doc = QJsonDocument::fromJson(response, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        throw GfeHttpResponseException(-1, "Malformed StarCore display-devices response");
+    }
+    return doc.object();
+}
+
+QString
+NvHTTP::getStarCoreClipboardText(int timeoutMs)
+{
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("clipboard"), QByteArray(), QByteArray(), false, timeoutMs);
+    QByteArray response = reply->readAll();
+    delete reply;
+    return QString::fromUtf8(response);
+}
+
+void
+NvHTTP::setStarCoreClipboardText(const QString& text, int timeoutMs)
+{
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("clipboard"),
+        text.toUtf8(),
+        QByteArrayLiteral("text/plain; charset=utf-8"),
+        true,
+        timeoutMs);
+    reply->readAll();
+    delete reply;
+}

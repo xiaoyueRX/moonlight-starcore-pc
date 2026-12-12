@@ -261,6 +261,11 @@ private:
     void processQtOverlayEvents();
     void updateFileMappingMenuState();
     void updateRemoteUsbMenuState();
+    void refreshStarCoreDisplays();
+    void applyStarCoreDisplaySwitch(const QString& deviceId);
+    void applyStarCoreDisplayHdr(const QString& deviceId, bool enabled);
+    void sendStarCoreClipboard();
+    void pullStarCoreClipboard();
     bool openFileMappingMountPath();
 #ifdef MOONLIGHT_ENABLE_FUNCTION_TESTS
     void restoreCaptureAfterStylusReplayPanel();
@@ -468,6 +473,7 @@ private:
     std::atomic_int m_PendingRuntimeBitrateKbps { 0 };
     std::atomic_bool m_RuntimeBitrateInFlight { false };
     OverlayMenuPanel* m_MenuPanel; // Qt-based overlay menu window
+    bool m_StarCoreDisplaysProbed = false;
     OverlayMenuButton* m_MenuButton = nullptr; // Qt-based floating menu button
     OverlayToast* m_Toast;           // Qt-based toast notification
 #ifdef Q_OS_DARWIN

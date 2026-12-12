@@ -261,6 +261,10 @@ void OverlayMenuPanel::buildMenuLevels()
                          MenuItemType::Action,
                          MenuAction::OpenStylusReplayPanel, 0, true, false, true});
 #endif
+    m_StarCoreDisplayLevel = m_RemoteUsbAvailable ? (UsbLevel + 1) : UsbLevel;
+    top.items.push_back({ tr("Host Displays (StarCore)"), m_StarCoreDisplayStatus,
+                          MenuItemType::SubMenu, MenuAction::MenuActionMax,
+                          m_StarCoreDisplayLevel, true, false, false });
     top.items.push_back({ tr("Mouse"), QString(), MenuItemType::SubMenu, MenuAction::MenuActionMax,
                           4, true, false, false });
     top.items.push_back({tr("Toggle Fullscreen"), QString(), MenuItemType::Action,
@@ -305,6 +309,10 @@ void OverlayMenuPanel::buildMenuLevels()
                                 MenuAction::ToggleMinimize, 0, true, false, true });
     shortcuts.items.push_back({tr("Paste Clipboard"),     "Ctrl+Alt+Shift+V", MenuItemType::Action,
                                MenuAction::PasteText,             0, true, false, false});
+    shortcuts.items.push_back({tr("Send Clipboard (StarCore)"), QString(), MenuItemType::Action,
+                               MenuAction::StarCoreSendClipboard, 0, true, false, false});
+    shortcuts.items.push_back({tr("Pull Clipboard (StarCore)"), QString(), MenuItemType::Action,
+                               MenuAction::StarCorePullClipboard, 0, true, false, true});
     shortcuts.items.push_back({tr("Pointer Region Lock"), "Ctrl+Alt+Shift+L", MenuItemType::Action,
                                MenuAction::TogglePointerRegionLock, 0, true, false, false});
     m_MenuLevels.push_back(shortcuts);
@@ -437,6 +445,64 @@ void OverlayMenuPanel::buildMenuLevels()
             }
         }
         m_MenuLevels.push_back(std::move(usb));
+    }
+
+    // === StarCore Host Displays submenu ===
+    {
+        MenuLevel displays;
+        displays.title = tr("Host Displays (StarCore)");
+        displays.items.push_back({
+            m_StarCoreDisplayBusy ? tr("Refreshing displays...") : tr("Refresh Displays"),
+            m_StarCoreDisplayStatus,
+            MenuItemType::Action,
+            MenuAction::StarCoreRefreshDisplays,
+            0,
+            !m_StarCoreDisplayBusy,
+            false,
+            true
+        });
+        QString capturingId;
+        bool capturingHdrSupported = false;
+        bool capturingHdrEnabled = false;
+        for (const auto& dev : m_StarCoreDisplayDevices) {
+            if (!dev.active) {
+                continue;
+            }
+            if (dev.capturing) {
+                capturingId = dev.deviceId;
+                capturingHdrSupported = dev.hdrSupported;
+                capturingHdrEnabled = dev.hdrEnabled;
+            }
+            QString detail = dev.detail;
+            if (dev.capturing) {
+                detail = tr("Capturing") + (detail.isEmpty() ? QString() : QStringLiteral(" · ") + detail);
+            }
+            displays.items.push_back({
+                dev.name,
+                detail,
+                MenuItemType::Action,
+                MenuAction::StarCoreSwitchDisplay,
+                0,
+                !m_StarCoreDisplayBusy && !dev.capturing,
+                dev.capturing,
+                false,
+                dev.deviceId
+            });
+        }
+        if (!capturingId.isEmpty() && capturingHdrSupported) {
+            displays.items.push_back({
+                capturingHdrEnabled ? tr("Disable Host HDR") : tr("Enable Host HDR"),
+                capturingHdrEnabled ? tr("HDR On") : tr("HDR Off"),
+                MenuItemType::Action,
+                MenuAction::StarCoreToggleDisplayHdr,
+                0,
+                !m_StarCoreDisplayBusy,
+                capturingHdrEnabled,
+                false,
+                capturingId + QStringLiteral("|") + (capturingHdrEnabled ? QStringLiteral("0") : QStringLiteral("1"))
+            });
+        }
+        m_MenuLevels.push_back(std::move(displays));
     }
 
     if (m_CurrentLevel >= static_cast<int>(m_MenuLevels.size())) {
@@ -800,6 +866,17 @@ void OverlayMenuPanel::updateRemoteUsbState(
     forceRepaint();
 }
 
+void OverlayMenuPanel::updateStarCoreDisplayState(bool busy,
+                                                  std::vector<StarCoreDisplayDevice> devices,
+                                                  const QString& statusDetail)
+{
+    m_StarCoreDisplayBusy = busy;
+    m_StarCoreDisplayDevices = std::move(devices);
+    m_StarCoreDisplayStatus = statusDetail;
+    buildMenuLevels();
+    forceRepaint();
+}
+
 void OverlayMenuPanel::dispatchActionItem(const MenuItem& item)
 {
     // USB callbacks can synchronously rebuild the device list. Own the payload
@@ -816,6 +893,30 @@ void OverlayMenuPanel::dispatchActionItem(const MenuItem& item)
         beginInteraction();
         if (m_RemoteUsbReleaseCallback) {
             m_RemoteUsbReleaseCallback();
+        }
+        return;
+    }
+    if (item.action == MenuAction::StarCoreRefreshDisplays) {
+        beginInteraction();
+        if (m_ActionCallback) {
+            m_ActionCallback(item.action);
+        }
+        return;
+    }
+    if (item.action == MenuAction::StarCoreSwitchDisplay) {
+        beginInteraction();
+        if (m_StarCoreDisplaySwitchCallback) {
+            m_StarCoreDisplaySwitchCallback(payload);
+        }
+        return;
+    }
+    if (item.action == MenuAction::StarCoreToggleDisplayHdr) {
+        beginInteraction();
+        const int sep = payload.lastIndexOf(QLatin1Char('|'));
+        if (sep > 0 && m_StarCoreDisplayHdrCallback) {
+            const QString devId = payload.left(sep);
+            const bool enableHdr = payload.mid(sep + 1) == QStringLiteral("1");
+            m_StarCoreDisplayHdrCallback(devId, enableHdr);
         }
         return;
     }
@@ -1273,7 +1374,7 @@ void OverlayMenuPanel::paintOverlay(QPainter& p)
     const auto& items = level.items;
     int contentTop = titleH + m_Padding;
 
-    auto iconForItem = [](const MenuItem& item) -> QString {
+    auto iconForItem = [this](const MenuItem& item) -> QString {
         if (item.type == MenuItemType::SubMenu) {
             switch (item.targetLevel) {
             case 1: return QStringLiteral("tb-settings");
@@ -1284,7 +1385,15 @@ void OverlayMenuPanel::paintOverlay(QPainter& p)
             case VolumeLevel:
                 return QStringLiteral("cat-audio");
             case UsbLevel:
+                if (item.targetLevel == m_StarCoreDisplayLevel) {
+                    return QStringLiteral("cat-display");
+                }
                 return QStringLiteral("cat-peripherals");
+            default:
+                if (item.targetLevel == m_StarCoreDisplayLevel) {
+                    return QStringLiteral("cat-display");
+                }
+                break;
             }
         }
         switch (item.action) {

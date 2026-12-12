@@ -1,0 +1,67 @@
+name: Build - Windows x64 (StarCore Edition)
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - feat/starcore-integration
+      - master
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      ci_version:
+        description: Version override (leave blank to derive from Git tags)
+        required: false
+        type: string
+
+jobs:
+  build-windows-x64:
+    env:
+      CI_VERSION: ${{ inputs.ci_version }}
+      QT_VERSION: '6.12.0'
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          submodules: 'recursive'
+          fetch-depth: 0
+
+      - name: Resolve artifact version
+        id: version
+        shell: pwsh
+        run: |
+          $version = python scripts/derive-version.py --field artifact
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Download dependencies (Windows)
+        run: powershell ./setup-deps.ps1
+
+      - name: Install Qt (x64)
+        uses: jdpurcell/install-qt-action@v5
+        with:
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          version: ${{ env.QT_VERSION }}
+          modules: 'qtmultimedia qtimageformats'
+          use-naqt: true
+          cache: true
+
+      - name: Build Windows x64 binaries & Portable ZIP
+        shell: cmd
+        run: |
+          set "PATH=%QT_ROOT_DIR%\bin;%GITHUB_WORKSPACE%\scripts;%PATH%"
+          call scripts\build-arch.bat Release x64
+
+      - name: Upload Portable ZIP (Windows x64)
+        uses: actions/upload-artifact@v6
+        with:
+          name: Moonlight-StarCore-Windows-x64-${{ steps.version.outputs.version }}
+          path: |
+            build/installer-release/Moonlight-VPlus-Portable-x64-*.zip
+            build/build-x64-release/Moonlight.msi
+          if-no-files-found: error

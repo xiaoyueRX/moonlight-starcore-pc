@@ -208,6 +208,21 @@ public:
     QVariantList
     getDisplays();
 
+    // StarCore (星核) host HTTPS API extensions
+    QJsonObject
+    getStarCoreDisplayDevices(int timeoutMs = 3000);
+
+    QJsonObject
+    applyStarCoreDisplayAction(const QJsonObject& payload,
+                               int timeoutMs = 5000);
+
+    QString
+    getStarCoreClipboardText(int timeoutMs = 3000);
+
+    void
+    setStarCoreClipboardText(const QString& text,
+                             int timeoutMs = 3000);
+
     QImage
     getBoxArt(int appId);
 
@@ -230,6 +245,14 @@ private:
                    int timeoutMs,
                    NvLogLevel logLevel,
                    qint64 maxResponseBytes = 0);
+
+    QNetworkReply*
+    openStarCoreConnection(QString command,
+                           const QByteArray& body,
+                           const QByteArray& contentType,
+                           bool post,
+                           int timeoutMs,
+                           NvLogLevel logLevel = NvLogLevel::NVLL_ERROR);
 
     QNetworkReply*
     openJsonConnection(QUrl baseUrl,

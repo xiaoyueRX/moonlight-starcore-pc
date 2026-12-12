@@ -89,6 +89,10 @@
 #include <QPainter>
 #include <QImage>
 #include <QGuiApplication>
+#include <QClipboard>
+#include <QJsonArray>
+#include <QPointer>
+#include <QTimer>
 #include <QCursor>
 #include <QProcess>
 #include <QScreen>
@@ -1457,6 +1461,10 @@ void Session::refreshRemoteUsbDevices()
     }
 
     updateRemoteUsbMenuState();
+    if (!m_StarCoreDisplaysProbed) {
+        m_StarCoreDisplaysProbed = true;
+        refreshStarCoreDisplays();
+    }
 }
 
 void Session::enumerateRemoteUsb()
@@ -3232,6 +3240,15 @@ void Session::dispatchQtMenuAction(OverlayMenuPanel::MenuAction action)
     case OverlayMenuPanel::MenuAction::PasteText:
         combo = SdlInputHandler::KeyComboPasteText;
         break;
+    case OverlayMenuPanel::MenuAction::StarCoreSendClipboard:
+        sendStarCoreClipboard();
+        return;
+    case OverlayMenuPanel::MenuAction::StarCorePullClipboard:
+        pullStarCoreClipboard();
+        return;
+    case OverlayMenuPanel::MenuAction::StarCoreRefreshDisplays:
+        refreshStarCoreDisplays();
+        return;
     case OverlayMenuPanel::MenuAction::TogglePointerRegionLock:
         combo = SdlInputHandler::KeyComboTogglePointerRegionLock;
         break;
@@ -5315,6 +5332,12 @@ void Session::exec()
     m_MenuPanel->setRemoteUsbReleaseCallback([this] {
         stopRemoteUsb();
     });
+    m_MenuPanel->setStarCoreDisplaySwitchCallback([this](const QString& deviceId) {
+        applyStarCoreDisplaySwitch(deviceId);
+    });
+    m_MenuPanel->setStarCoreDisplayHdrCallback([this](const QString& deviceId, bool enabled) {
+        applyStarCoreDisplayHdr(deviceId, enabled);
+    });
     m_MenuPanel->setBitrateChangeCallback([this](int bitrateKbps) {
         // Manual adjustment takes over from the settings page auto-recompute.
         m_Preferences->setBitrateForCodec(m_ActiveVideoFormat == VIDEO_FORMAT_PYROWAVE,
@@ -6407,3 +6430,237 @@ void Session::stopMicrophone()
     // Microphone not supported on Steam Link
 }
 #endif
+
+void Session::refreshStarCoreDisplays()
+{
+    if (!m_Computer || !m_MenuPanel) {
+        return;
+    }
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    QPointer<Session> self(this);
+
+    m_MenuPanel->updateStarCoreDisplayState(true, {}, tr("Loading..."));
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid]() {
+        std::vector<OverlayMenuPanel::StarCoreDisplayDevice> parsed;
+        QString statusText;
+        try {
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            const QJsonObject res = http.getStarCoreDisplayDevices(3000);
+            if (!res.value(QStringLiteral("status")).toBool(false)) {
+                statusText = res.value(QStringLiteral("message")).toString(QStringLiteral("Unavailable"));
+            } else {
+                const QJsonArray arr = res.value(QStringLiteral("devices")).toArray();
+                for (const QJsonValue& val : arr) {
+                    const QJsonObject obj = val.toObject();
+                    OverlayMenuPanel::StarCoreDisplayDevice dev;
+                    dev.deviceId = obj.value(QStringLiteral("device_id")).toString();
+                    dev.name = obj.value(QStringLiteral("name")).toString();
+                    dev.active = obj.value(QStringLiteral("active")).toBool(false);
+                    dev.capturing = obj.value(QStringLiteral("capturing")).toBool(false);
+                    dev.primary = obj.value(QStringLiteral("primary")).toBool(false);
+                    dev.hdrSupported = obj.value(QStringLiteral("hdr_supported")).toBool(false);
+                    dev.hdrEnabled = obj.value(QStringLiteral("hdr_enabled")).toBool(false);
+                    const int w = obj.value(QStringLiteral("width")).toInt(0);
+                    const int h = obj.value(QStringLiteral("height")).toInt(0);
+                    const int hz = qRound(obj.value(QStringLiteral("refresh_hz")).toDouble(0.0));
+                    if (w > 0 && h > 0) {
+                        dev.detail = QStringLiteral("%1x%2 @ %3Hz").arg(w).arg(h).arg(hz);
+                        if (dev.hdrEnabled) {
+                            dev.detail += QStringLiteral(" HDR");
+                        }
+                    }
+                    parsed.push_back(std::move(dev));
+                }
+                statusText = QStringLiteral("%1").arg(parsed.size());
+            }
+        } catch (const std::exception& e) {
+            qWarning() << "StarCore display-devices query failed:" << e.what();
+            statusText = QStringLiteral("StarCore N/A");
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, parsed = std::move(parsed), statusText]() mutable {
+            if (!self || !self->m_MenuPanel) {
+                return;
+            }
+            self->m_MenuPanel->updateStarCoreDisplayState(false, std::move(parsed), statusText);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::applyStarCoreDisplaySwitch(const QString& deviceId)
+{
+    if (!m_Computer || deviceId.isEmpty()) {
+        return;
+    }
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    QPointer<Session> self(this);
+
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid, deviceId]() {
+        bool ok = false;
+        QString msg;
+        try {
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            QJsonObject req;
+            req.insert(QStringLiteral("device_id"), deviceId);
+            req.insert(QStringLiteral("action"), QStringLiteral("capture"));
+            const QJsonObject res = http.applyStarCoreDisplayAction(req, 5000);
+            ok = res.value(QStringLiteral("status")).toBool(false);
+            msg = res.value(QStringLiteral("message")).toString();
+        } catch (const std::exception& e) {
+            msg = QString::fromUtf8(e.what());
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, ok, msg]() {
+            if (!self) {
+                return;
+            }
+            self->showStreamingToast(ok ? tr("Switched host capture display")
+                                        : tr("Display switch failed: %1").arg(msg), 2500);
+            if (ok) {
+                QTimer::singleShot(800, self.data(), [self]() {
+                    if (self) {
+                        self->refreshStarCoreDisplays();
+                    }
+                });
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::applyStarCoreDisplayHdr(const QString& deviceId, bool enabled)
+{
+    if (!m_Computer || deviceId.isEmpty()) {
+        return;
+    }
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    QPointer<Session> self(this);
+
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid, deviceId, enabled]() {
+        bool ok = false;
+        QString msg;
+        try {
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            QJsonObject req;
+            req.insert(QStringLiteral("device_id"), deviceId);
+            req.insert(QStringLiteral("action"), QStringLiteral("hdr"));
+            req.insert(QStringLiteral("enabled"), enabled);
+            const QJsonObject res = http.applyStarCoreDisplayAction(req, 5000);
+            ok = res.value(QStringLiteral("status")).toBool(false);
+            msg = res.value(QStringLiteral("message")).toString();
+        } catch (const std::exception& e) {
+            msg = QString::fromUtf8(e.what());
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, ok, enabled, msg]() {
+            if (!self) {
+                return;
+            }
+            self->showStreamingToast(
+                ok ? (enabled ? tr("Host HDR enabled") : tr("Host HDR disabled"))
+                   : tr("Host HDR toggle failed: %1").arg(msg), 2500);
+            if (ok) {
+                self->refreshStarCoreDisplays();
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::sendStarCoreClipboard()
+{
+    if (!m_Computer) {
+        return;
+    }
+    QClipboard* cb = QGuiApplication::clipboard();
+    const QString text = cb ? cb->text() : QString();
+    if (text.isEmpty()) {
+        showStreamingToast(tr("Local clipboard is empty"), 2000);
+        return;
+    }
+    if (text.toUtf8().size() > 65536) {
+        showStreamingToast(tr("Clipboard text exceeds StarCore 64 KiB limit"), 2500);
+        return;
+    }
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    QPointer<Session> self(this);
+
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid, text]() {
+        bool ok = false;
+        QString err;
+        try {
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            http.setStarCoreClipboardText(text, 3000);
+            ok = true;
+        } catch (const std::exception& e) {
+            err = QString::fromUtf8(e.what());
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, ok, err]() {
+            if (!self) {
+                return;
+            }
+            self->showStreamingToast(ok ? tr("Sent clipboard to StarCore host")
+                                        : tr("StarCore clipboard send failed: %1").arg(err), 2500);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::pullStarCoreClipboard()
+{
+    if (!m_Computer) {
+        return;
+    }
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    QPointer<Session> self(this);
+
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid]() {
+        bool ok = false;
+        QString text;
+        QString err;
+        try {
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            text = http.getStarCoreClipboardText(3000);
+            ok = true;
+        } catch (const std::exception& e) {
+            err = QString::fromUtf8(e.what());
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, ok, text, err]() {
+            if (!self) {
+                return;
+            }
+            if (ok) {
+                if (QClipboard* cb = QGuiApplication::clipboard()) {
+                    cb->setText(text);
+                }
+                self->showStreamingToast(tr("Copied StarCore host clipboard"), 2500);
+            } else {
+                self->showStreamingToast(tr("StarCore clipboard pull failed: %1").arg(err), 2500);
+            }
+        }, Qt::QueuedConnection);
+    });
+}

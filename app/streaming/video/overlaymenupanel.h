@@ -60,6 +60,11 @@ public:
         PasteText,
         TogglePointerRegionLock,
         ShowHostFiles,
+        StarCoreSendClipboard,
+        StarCorePullClipboard,
+        StarCoreRefreshDisplays,
+        StarCoreSwitchDisplay,
+        StarCoreToggleDisplayHdr,
         SelectRemoteUsbDevice,
         ReleaseRemoteUsbDevice,
         // Microphone
@@ -100,6 +105,17 @@ public:
         Error
     };
 
+    struct StarCoreDisplayDevice {
+        QString deviceId;
+        QString name;
+        QString detail;
+        bool active = false;
+        bool capturing = false;
+        bool primary = false;
+        bool hdrSupported = false;
+        bool hdrEnabled = false;
+    };
+
     struct RemoteUsbDevice {
         QString id;
         QString label;
@@ -119,6 +135,8 @@ public:
     using CloseCallback  = std::function<void()>;
     using RemoteUsbDeviceCallback = std::function<void(const QString&)>;
     using RemoteUsbReleaseCallback = std::function<void()>;
+    using StarCoreDisplaySwitchCallback = std::function<void(const QString&)>;
+    using StarCoreDisplayHdrCallback = std::function<void(const QString&, bool)>;
     // Fired when a bitrate adjustment settles (debounced while scrubbing,
     // immediate for preset taps). The value is in kbps.
     using BitrateChangeCallback = std::function<void(int)>;
@@ -134,6 +152,12 @@ public:
     }
     void setRemoteUsbReleaseCallback(RemoteUsbReleaseCallback cb) {
         m_RemoteUsbReleaseCallback = std::move(cb);
+    }
+    void setStarCoreDisplaySwitchCallback(StarCoreDisplaySwitchCallback cb) {
+        m_StarCoreDisplaySwitchCallback = std::move(cb);
+    }
+    void setStarCoreDisplayHdrCallback(StarCoreDisplayHdrCallback cb) {
+        m_StarCoreDisplayHdrCallback = std::move(cb);
     }
     void setBitrateChangeCallback(BitrateChangeCallback cb) {
         m_BitrateChangeCallback = std::move(cb);
@@ -181,6 +205,9 @@ public:
     void updateGamepadMouseState(bool enabled);
     void updateMouseState(bool absolute, bool localCursor, bool sunshineHost, bool captured);
     void updateFileMappingState(FileMappingState state, const QString& detail);
+    void updateStarCoreDisplayState(bool busy,
+                                    std::vector<StarCoreDisplayDevice> devices,
+                                    const QString& statusDetail);
     void updateRemoteUsbState(bool available,
                               RemoteUsbState state,
                               std::vector<RemoteUsbDevice> devices,
@@ -320,11 +347,17 @@ private:
     std::vector<RemoteUsbDevice> m_RemoteUsbDevices;
     QString m_RemoteUsbActiveDeviceId;
     QString m_RemoteUsbDetail;
+    int m_StarCoreDisplayLevel = -1;
+    bool m_StarCoreDisplayBusy = false;
+    std::vector<StarCoreDisplayDevice> m_StarCoreDisplayDevices;
+    QString m_StarCoreDisplayStatus;
 
     ActionCallback m_ActionCallback;
     CloseCallback  m_CloseCallback;
     RemoteUsbDeviceCallback m_RemoteUsbDeviceCallback;
     RemoteUsbReleaseCallback m_RemoteUsbReleaseCallback;
+    StarCoreDisplaySwitchCallback m_StarCoreDisplaySwitchCallback;
+    StarCoreDisplayHdrCallback m_StarCoreDisplayHdrCallback;
     BitrateChangeCallback m_BitrateChangeCallback;
 
     // Bitrate slider state. m_BitrateKbps is the on-screen value;
