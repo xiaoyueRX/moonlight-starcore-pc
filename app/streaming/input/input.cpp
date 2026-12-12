@@ -36,6 +36,33 @@ namespace {
 
 // 主机推来的标准光标默认换成本机的系统光标。设 MOONLIGHT_NATIVE_CURSOR=0 可以不
 // 重编就退回旧行为，用来确认某个形状是不是被认错了。
+void resolveCustomShortcutKey(const QString& keyStr,
+                              SDL_Keycode fallbackKey,
+                              SDL_Scancode fallbackScan,
+                              SDL_Keycode& outKey,
+                              SDL_Scancode& outScan)
+{
+    outKey = fallbackKey;
+    outScan = fallbackScan;
+    const QString trimmed = keyStr.trimmed().toUpper();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+    const QChar c = trimmed.at(0);
+    if (c >= QLatin1Char('A') && c <= QLatin1Char('Z')) {
+        const int offset = c.unicode() - QLatin1Char('A').unicode();
+        outKey = static_cast<SDL_Keycode>(SDLK_a + offset);
+        outScan = static_cast<SDL_Scancode>(SDL_SCANCODE_A + offset);
+    } else if (c >= QLatin1Char('1') && c <= QLatin1Char('9')) {
+        const int offset = c.unicode() - QLatin1Char('1').unicode();
+        outKey = static_cast<SDL_Keycode>(SDLK_1 + offset);
+        outScan = static_cast<SDL_Scancode>(SDL_SCANCODE_1 + offset);
+    } else if (c == QLatin1Char('0')) {
+        outKey = SDLK_0;
+        outScan = SDL_SCANCODE_0;
+    }
+}
+
 bool nativeCursorSubstitutionEnabled()
 {
     static const bool enabled =
@@ -199,28 +226,33 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
 
     // Populate special key combo configuration
     m_SpecialKeyCombos[KeyComboQuit].keyCombo = KeyComboQuit;
-    m_SpecialKeyCombos[KeyComboQuit].keyCode = SDLK_q;
-    m_SpecialKeyCombos[KeyComboQuit].scanCode = SDL_SCANCODE_Q;
+    resolveCustomShortcutKey(prefs.shortcutQuitKey, SDLK_q, SDL_SCANCODE_Q,
+                             m_SpecialKeyCombos[KeyComboQuit].keyCode,
+                             m_SpecialKeyCombos[KeyComboQuit].scanCode);
     m_SpecialKeyCombos[KeyComboQuit].enabled = prefs.shortcutQuitEnabled;
 
     m_SpecialKeyCombos[KeyComboUngrabInput].keyCombo = KeyComboUngrabInput;
-    m_SpecialKeyCombos[KeyComboUngrabInput].keyCode = SDLK_z;
-    m_SpecialKeyCombos[KeyComboUngrabInput].scanCode = SDL_SCANCODE_Z;
+    resolveCustomShortcutKey(prefs.shortcutUngrabKey, SDLK_z, SDL_SCANCODE_Z,
+                             m_SpecialKeyCombos[KeyComboUngrabInput].keyCode,
+                             m_SpecialKeyCombos[KeyComboUngrabInput].scanCode);
     m_SpecialKeyCombos[KeyComboUngrabInput].enabled = WMUtils::isRunningDesktopEnvironment() && prefs.shortcutUngrabEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleFullScreen].keyCombo = KeyComboToggleFullScreen;
-    m_SpecialKeyCombos[KeyComboToggleFullScreen].keyCode = SDLK_x;
-    m_SpecialKeyCombos[KeyComboToggleFullScreen].scanCode = SDL_SCANCODE_X;
+    resolveCustomShortcutKey(prefs.shortcutFullscreenKey, SDLK_x, SDL_SCANCODE_X,
+                             m_SpecialKeyCombos[KeyComboToggleFullScreen].keyCode,
+                             m_SpecialKeyCombos[KeyComboToggleFullScreen].scanCode);
     m_SpecialKeyCombos[KeyComboToggleFullScreen].enabled = WMUtils::isRunningDesktopEnvironment() && prefs.shortcutFullscreenEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleStatsOverlay].keyCombo = KeyComboToggleStatsOverlay;
-    m_SpecialKeyCombos[KeyComboToggleStatsOverlay].keyCode = SDLK_s;
-    m_SpecialKeyCombos[KeyComboToggleStatsOverlay].scanCode = SDL_SCANCODE_S;
+    resolveCustomShortcutKey(prefs.shortcutStatsKey, SDLK_s, SDL_SCANCODE_S,
+                             m_SpecialKeyCombos[KeyComboToggleStatsOverlay].keyCode,
+                             m_SpecialKeyCombos[KeyComboToggleStatsOverlay].scanCode);
     m_SpecialKeyCombos[KeyComboToggleStatsOverlay].enabled = prefs.shortcutStatsEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleMouseMode].keyCombo = KeyComboToggleMouseMode;
-    m_SpecialKeyCombos[KeyComboToggleMouseMode].keyCode = SDLK_m;
-    m_SpecialKeyCombos[KeyComboToggleMouseMode].scanCode = SDL_SCANCODE_M;
+    resolveCustomShortcutKey(prefs.shortcutMouseModeKey, SDLK_m, SDL_SCANCODE_M,
+                             m_SpecialKeyCombos[KeyComboToggleMouseMode].keyCode,
+                             m_SpecialKeyCombos[KeyComboToggleMouseMode].scanCode);
     m_SpecialKeyCombos[KeyComboToggleMouseMode].enabled = prefs.shortcutMouseModeEnabled;
 
     m_SpecialKeyCombos[KeyComboToggleCursorHide].keyCombo = KeyComboToggleCursorHide;
@@ -229,8 +261,9 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_SpecialKeyCombos[KeyComboToggleCursorHide].enabled = true;
 
     m_SpecialKeyCombos[KeyComboToggleMinimize].keyCombo = KeyComboToggleMinimize;
-    m_SpecialKeyCombos[KeyComboToggleMinimize].keyCode = SDLK_d;
-    m_SpecialKeyCombos[KeyComboToggleMinimize].scanCode = SDL_SCANCODE_D;
+    resolveCustomShortcutKey(prefs.shortcutMinimizeKey, SDLK_d, SDL_SCANCODE_D,
+                             m_SpecialKeyCombos[KeyComboToggleMinimize].keyCode,
+                             m_SpecialKeyCombos[KeyComboToggleMinimize].scanCode);
     m_SpecialKeyCombos[KeyComboToggleMinimize].enabled = WMUtils::isRunningDesktopEnvironment() && prefs.shortcutMinimizeEnabled;
 
     m_SpecialKeyCombos[KeyComboPasteText].keyCombo = KeyComboPasteText;

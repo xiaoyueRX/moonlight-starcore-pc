@@ -571,6 +571,92 @@ Column {
         }
 
         ToggleRow {
+            title: qsTr("Auto-sync clipboard to host (StarCore)")
+            searchKeywords: "Auto-sync clipboard StarCore"
+            description: qsTr("Automatically push local clipboard text changes to StarCore hosts during streaming.")
+            checked: StreamingPreferences.starCoreAutoClipboardSync
+            onToggled: function(value) { StreamingPreferences.starCoreAutoClipboardSync = value }
+        }
+
+        SettingsRow {
+            id: customShortcutKeysRow
+            title: qsTr("Custom shortcut keys (Ctrl+Alt+Shift + Key)")
+            searchKeywords: "Custom shortcut keys remap"
+            description: qsTr("Customize single letter/digit trigger keys for Quit / Stats / Mouse / Fullscreen / Minimize / Ungrab (default: Q S M X D Z).")
+
+            Row {
+                spacing: Theme.spaceXs
+
+                HardTextField {
+                    width: 44
+                    maximumLength: 1
+                    placeholderText: "Q"
+                    Component.onCompleted: text = StreamingPreferences.shortcutQuitKey
+                    onEditingFinished: {
+                        var v = text.trim().toUpperCase()
+                        StreamingPreferences.shortcutQuitKey = v.length > 0 ? v : "Q"
+                        text = StreamingPreferences.shortcutQuitKey
+                    }
+                }
+                HardTextField {
+                    width: 44
+                    maximumLength: 1
+                    placeholderText: "S"
+                    Component.onCompleted: text = StreamingPreferences.shortcutStatsKey
+                    onEditingFinished: {
+                        var v = text.trim().toUpperCase()
+                        StreamingPreferences.shortcutStatsKey = v.length > 0 ? v : "S"
+                        text = StreamingPreferences.shortcutStatsKey
+                    }
+                }
+                HardTextField {
+                    width: 44
+                    maximumLength: 1
+                    placeholderText: "M"
+                    Component.onCompleted: text = StreamingPreferences.shortcutMouseModeKey
+                    onEditingFinished: {
+                        var v = text.trim().toUpperCase()
+                        StreamingPreferences.shortcutMouseModeKey = v.length > 0 ? v : "M"
+                        text = StreamingPreferences.shortcutMouseModeKey
+                    }
+                }
+                HardTextField {
+                    width: 44
+                    maximumLength: 1
+                    placeholderText: "X"
+                    Component.onCompleted: text = StreamingPreferences.shortcutFullscreenKey
+                    onEditingFinished: {
+                        var v = text.trim().toUpperCase()
+                        StreamingPreferences.shortcutFullscreenKey = v.length > 0 ? v : "X"
+                        text = StreamingPreferences.shortcutFullscreenKey
+                    }
+                }
+                HardTextField {
+                    width: 44
+                    maximumLength: 1
+                    placeholderText: "D"
+                    Component.onCompleted: text = StreamingPreferences.shortcutMinimizeKey
+                    onEditingFinished: {
+                        var v = text.trim().toUpperCase()
+                        StreamingPreferences.shortcutMinimizeKey = v.length > 0 ? v : "D"
+                        text = StreamingPreferences.shortcutMinimizeKey
+                    }
+                }
+                HardTextField {
+                    width: 44
+                    maximumLength: 1
+                    placeholderText: "Z"
+                    Component.onCompleted: text = StreamingPreferences.shortcutUngrabKey
+                    onEditingFinished: {
+                        var v = text.trim().toUpperCase()
+                        StreamingPreferences.shortcutUngrabKey = v.length > 0 ? v : "Z"
+                        text = StreamingPreferences.shortcutUngrabKey
+                    }
+                }
+            }
+        }
+
+        ToggleRow {
             title: qsTr("Reverse mouse scrolling direction")
             searchKeywords: "Reverse mouse scrolling direction"
             checked: StreamingPreferences.reverseScrollDirection

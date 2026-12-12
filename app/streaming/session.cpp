@@ -1391,6 +1391,10 @@ Session::~Session()
         stopClipboardHelper();
     }
 
+    if (m_StarCoreClipboardConn) {
+        QObject::disconnect(m_StarCoreClipboardConn);
+    }
+
     if (m_UsbTunnel != nullptr) {
         m_UsbTunnel->disconnect(this);
         m_UsbTunnel->stop();
@@ -5355,6 +5359,13 @@ void Session::exec()
     m_MenuPanel->setStarCoreDisplayHdrCallback([this](const QString& deviceId, bool enabled) {
         applyStarCoreDisplayHdr(deviceId, enabled);
     });
+    m_MenuPanel->setStarCoreDisplayModeCallback([this](const QString& deviceId, int width, int height, int refreshHz) {
+        applyStarCoreDisplayMode(deviceId, width, height, refreshHz);
+    });
+    m_MenuPanel->setStarCoreDisplayScaleCallback([this](const QString& deviceId, int percent) {
+        applyStarCoreDisplayScale(deviceId, percent);
+    });
+    setupStarCoreAutoClipboardSync();
     m_MenuPanel->setBitrateChangeCallback([this](int bitrateKbps) {
         // Manual adjustment takes over from the settings page auto-recompute.
         m_Preferences->setBitrateForCodec(m_ActiveVideoFormat == VIDEO_FORMAT_PYROWAVE,
@@ -6509,9 +6520,35 @@ void Session::refreshStarCoreDisplays()
                     dev.hdrEnabled = obj.value(QStringLiteral("hdr_enabled")).toBool(false);
                     const int w = obj.value(QStringLiteral("width")).toInt(0);
                     const int h = obj.value(QStringLiteral("height")).toInt(0);
-                    const int hz = qRound(obj.value(QStringLiteral("refresh_hz")).toDouble(0.0));
+                    const int hz = obj.contains(QStringLiteral("mode_refresh_hz"))
+                        ? obj.value(QStringLiteral("mode_refresh_hz")).toInt(0)
+                        : qRound(obj.value(QStringLiteral("refresh_hz")).toDouble(0.0));
+                    dev.width = w;
+                    dev.height = h;
+                    dev.refreshHz = hz;
+                    dev.scalePercent = obj.value(QStringLiteral("scale_percent")).toInt(0);
+                    const QJsonArray modesArr = obj.value(QStringLiteral("modes")).toArray();
+                    for (const QJsonValue& mv : modesArr) {
+                        const QJsonObject mo = mv.toObject();
+                        const int mw = mo.value(QStringLiteral("width")).toInt(0);
+                        const int mh = mo.value(QStringLiteral("height")).toInt(0);
+                        const int mhz = mo.value(QStringLiteral("refresh_hz")).toInt(0);
+                        if (mw > 0 && mh > 0 && mhz > 0) {
+                            dev.modes.push_back({mw, mh, mhz});
+                        }
+                    }
+                    const QJsonArray scaleArr = obj.value(QStringLiteral("scale_options")).toArray();
+                    for (const QJsonValue& sv : scaleArr) {
+                        const int pct = sv.toInt(0);
+                        if (pct > 0) {
+                            dev.scaleOptions.push_back(pct);
+                        }
+                    }
                     if (w > 0 && h > 0) {
                         dev.detail = QStringLiteral("%1x%2 @ %3Hz").arg(w).arg(h).arg(hz);
+                        if (dev.scalePercent > 0) {
+                            dev.detail += QStringLiteral(" · %1%").arg(dev.scalePercent);
+                        }
                         if (dev.hdrEnabled) {
                             dev.detail += QStringLiteral(" HDR");
                         }
@@ -6623,6 +6660,134 @@ void Session::applyStarCoreDisplayHdr(const QString& deviceId, bool enabled)
     });
 }
 
+void Session::applyStarCoreDisplayMode(const QString& deviceId, int width, int height, int refreshHz)
+{
+    if (!m_Computer || deviceId.isEmpty() || width <= 0 || height <= 0 || refreshHz <= 0) {
+        return;
+    }
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    QPointer<Session> self(this);
+
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid, deviceId, width, height, refreshHz]() {
+        bool ok = false;
+        QString msg;
+        try {
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            QJsonObject req;
+            req.insert(QStringLiteral("device_id"), deviceId);
+            req.insert(QStringLiteral("action"), QStringLiteral("mode"));
+            req.insert(QStringLiteral("width"), width);
+            req.insert(QStringLiteral("height"), height);
+            req.insert(QStringLiteral("refresh_hz"), refreshHz);
+            const QJsonObject res = http.applyStarCoreDisplayAction(req, 5000);
+            ok = res.value(QStringLiteral("status")).toBool(false);
+            msg = res.value(QStringLiteral("message")).toString();
+        } catch (const std::exception& e) {
+            msg = QString::fromUtf8(e.what());
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, ok, width, height, refreshHz, msg]() {
+            if (!self) {
+                return;
+            }
+            self->showStreamingToast(
+                ok ? tr("Host display mode set to %1x%2 @ %3Hz").arg(width).arg(height).arg(refreshHz)
+                   : tr("Host display mode change failed: %1").arg(msg), 2500);
+            if (ok) {
+                self->refreshStarCoreDisplays();
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::applyStarCoreDisplayScale(const QString& deviceId, int percent)
+{
+    if (!m_Computer || deviceId.isEmpty() || percent <= 0) {
+        return;
+    }
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    QPointer<Session> self(this);
+
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid, deviceId, percent]() {
+        bool ok = false;
+        QString msg;
+        try {
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            QJsonObject req;
+            req.insert(QStringLiteral("device_id"), deviceId);
+            req.insert(QStringLiteral("action"), QStringLiteral("scale"));
+            req.insert(QStringLiteral("percent"), percent);
+            const QJsonObject res = http.applyStarCoreDisplayAction(req, 5000);
+            ok = res.value(QStringLiteral("status")).toBool(false);
+            msg = res.value(QStringLiteral("message")).toString();
+        } catch (const std::exception& e) {
+            msg = QString::fromUtf8(e.what());
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, ok, percent, msg]() {
+            if (!self) {
+                return;
+            }
+            self->showStreamingToast(
+                ok ? tr("Host DPI scale set to %1%").arg(percent)
+                   : tr("Host DPI scale change failed: %1").arg(msg), 2500);
+            if (ok) {
+                self->refreshStarCoreDisplays();
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::setupStarCoreAutoClipboardSync()
+{
+    if (m_StarCoreClipboardConn) {
+        QObject::disconnect(m_StarCoreClipboardConn);
+    }
+    if (!m_Preferences || !m_Preferences->starCoreAutoClipboardSync || !m_Computer) {
+        return;
+    }
+    QClipboard* cb = QGuiApplication::clipboard();
+    if (!cb) {
+        return;
+    }
+    m_LastStarCoreClipboardText = cb->text();
+    QPointer<Session> self(this);
+    m_StarCoreClipboardConn = QObject::connect(cb, &QClipboard::dataChanged, this, [self, cb]() {
+        if (!self || !self->m_Computer) {
+            return;
+        }
+        const QString text = cb->text();
+        if (text.isEmpty() || text == self->m_LastStarCoreClipboardText || text.toUtf8().size() > 65536) {
+            return;
+        }
+        self->m_LastStarCoreClipboardText = text;
+        const NvAddress addr = self->m_Computer->activeAddress;
+        const uint16_t httpsPort = self->m_Computer->activeHttpsPort;
+        const QSslCertificate cert = self->m_Computer->serverCert;
+        const bool useTrueUid = !self->m_Computer->isNvidiaServerSoftware;
+        const QString uuid = self->m_Computer->uuid;
+
+        QThreadPool::globalInstance()->start([addr, httpsPort, cert, useTrueUid, uuid, text]() {
+            try {
+                NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+                http.setStarCoreClipboardText(text, 2500);
+            } catch (const std::exception& e) {
+                qWarning() << "StarCore auto clipboard sync failed:" << e.what();
+            }
+        });
+    });
+}
+
 void Session::sendStarCoreClipboard()
 {
     if (!m_Computer) {
@@ -6697,6 +6862,7 @@ void Session::pullStarCoreClipboard()
                 return;
             }
             if (ok) {
+                self->m_LastStarCoreClipboardText = text;
                 if (QClipboard* cb = QGuiApplication::clipboard()) {
                     cb->setText(text);
                 }

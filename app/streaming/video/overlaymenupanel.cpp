@@ -465,17 +465,13 @@ void OverlayMenuPanel::buildMenuLevels()
             false,
             true
         });
-        QString capturingId;
-        bool capturingHdrSupported = false;
-        bool capturingHdrEnabled = false;
+        const StarCoreDisplayDevice* capturingDev = nullptr;
         for (const auto& dev : m_StarCoreDisplayDevices) {
             if (!dev.active) {
                 continue;
             }
             if (dev.capturing) {
-                capturingId = dev.deviceId;
-                capturingHdrSupported = dev.hdrSupported;
-                capturingHdrEnabled = dev.hdrEnabled;
+                capturingDev = &dev;
             }
             QString detail = dev.detail;
             if (dev.capturing) {
@@ -493,20 +489,112 @@ void OverlayMenuPanel::buildMenuLevels()
                 dev.deviceId
             });
         }
-        if (!capturingId.isEmpty() && capturingHdrSupported) {
-            displays.items.push_back({
-                capturingHdrEnabled ? tr("Disable Host HDR") : tr("Enable Host HDR"),
-                capturingHdrEnabled ? tr("HDR On") : tr("HDR Off"),
-                MenuItemType::Action,
-                MenuAction::StarCoreToggleDisplayHdr,
-                0,
-                !m_StarCoreDisplayBusy,
-                capturingHdrEnabled,
-                false,
-                capturingId + QStringLiteral("|") + (capturingHdrEnabled ? QStringLiteral("0") : QStringLiteral("1"))
-            });
+        int modeSubLevel = -1;
+        int scaleSubLevel = -1;
+        int nextSubLevel = m_StarCoreDisplayLevel + 1;
+        if (capturingDev != nullptr) {
+            if (capturingDev->hdrSupported) {
+                displays.items.push_back({
+                    capturingDev->hdrEnabled ? tr("Disable Host HDR") : tr("Enable Host HDR"),
+                    capturingDev->hdrEnabled ? tr("HDR On") : tr("HDR Off"),
+                    MenuItemType::Action,
+                    MenuAction::StarCoreToggleDisplayHdr,
+                    0,
+                    !m_StarCoreDisplayBusy,
+                    capturingDev->hdrEnabled,
+                    false,
+                    capturingDev->deviceId + QStringLiteral("|") + (capturingDev->hdrEnabled ? QStringLiteral("0") : QStringLiteral("1"))
+                });
+            }
+            if (!capturingDev->modes.empty()) {
+                modeSubLevel = nextSubLevel++;
+                QString curMode = (capturingDev->width > 0 && capturingDev->height > 0)
+                    ? QStringLiteral("%1x%2 @ %3Hz").arg(capturingDev->width).arg(capturingDev->height).arg(capturingDev->refreshHz)
+                    : QString();
+                displays.items.push_back({
+                    tr("Resolution & Refresh Rate"),
+                    curMode,
+                    MenuItemType::SubMenu,
+                    MenuAction::MenuActionMax,
+                    modeSubLevel,
+                    !m_StarCoreDisplayBusy,
+                    false,
+                    false
+                });
+            }
+            if (!capturingDev->scaleOptions.empty()) {
+                scaleSubLevel = nextSubLevel++;
+                QString curScale = capturingDev->scalePercent > 0
+                    ? QStringLiteral("%1%").arg(capturingDev->scalePercent)
+                    : QString();
+                displays.items.push_back({
+                    tr("Host DPI Scale"),
+                    curScale,
+                    MenuItemType::SubMenu,
+                    MenuAction::MenuActionMax,
+                    scaleSubLevel,
+                    !m_StarCoreDisplayBusy,
+                    false,
+                    false
+                });
+            }
         }
         m_MenuLevels.push_back(std::move(displays));
+
+        if (capturingDev != nullptr && modeSubLevel >= 0) {
+            MenuLevel modesLevel;
+            modesLevel.title = tr("Resolution & Refresh Rate");
+            std::vector<StarCoreDisplayModeOption> sortedModes = capturingDev->modes;
+            std::sort(sortedModes.begin(), sortedModes.end(), [](const auto& a, const auto& b) {
+                const long long pxA = static_cast<long long>(a.width) * a.height;
+                const long long pxB = static_cast<long long>(b.width) * b.height;
+                if (pxA != pxB) return pxA > pxB;
+                if (a.width != b.width) return a.width > b.width;
+                return a.refreshHz > b.refreshHz;
+            });
+            int added = 0;
+            for (const auto& m : sortedModes) {
+                const bool isCur = (m.width == capturingDev->width &&
+                                    m.height == capturingDev->height &&
+                                    m.refreshHz == capturingDev->refreshHz);
+                if (added >= 16 && !isCur) {
+                    continue;
+                }
+                modesLevel.items.push_back({
+                    QStringLiteral("%1x%2 @ %3Hz").arg(m.width).arg(m.height).arg(m.refreshHz),
+                    isCur ? tr("Current") : QString(),
+                    MenuItemType::Action,
+                    MenuAction::StarCoreSetDisplayMode,
+                    0,
+                    !m_StarCoreDisplayBusy && !isCur,
+                    isCur,
+                    false,
+                    QStringLiteral("%1|%2|%3|%4").arg(capturingDev->deviceId).arg(m.width).arg(m.height).arg(m.refreshHz)
+                });
+                ++added;
+            }
+            m_MenuLevels.push_back(std::move(modesLevel));
+        }
+
+        if (capturingDev != nullptr && scaleSubLevel >= 0) {
+            MenuLevel scaleLevel;
+            scaleLevel.title = tr("Host DPI Scale");
+            for (int pct : capturingDev->scaleOptions) {
+                const bool isCur = (pct == capturingDev->scalePercent);
+                scaleLevel.items.push_back({
+                    QStringLiteral("%1%").arg(pct),
+                    isCur ? tr("Current") : QString(),
+                    MenuItemType::Action,
+                    MenuAction::StarCoreSetDisplayScale,
+                    0,
+                    !m_StarCoreDisplayBusy && !isCur,
+                    isCur,
+                    false,
+                    QStringLiteral("%1|%2").arg(capturingDev->deviceId).arg(pct)
+                });
+            }
+            m_MenuLevels.push_back(std::move(scaleLevel));
+        }
     }
 
     if (m_CurrentLevel >= static_cast<int>(m_MenuLevels.size())) {
@@ -921,6 +1009,22 @@ void OverlayMenuPanel::dispatchActionItem(const MenuItem& item)
             const QString devId = payload.left(sep);
             const bool enableHdr = payload.mid(sep + 1) == QStringLiteral("1");
             m_StarCoreDisplayHdrCallback(devId, enableHdr);
+        }
+        return;
+    }
+    if (item.action == MenuAction::StarCoreSetDisplayMode) {
+        beginInteraction();
+        const QStringList parts = payload.split(QLatin1Char('|'));
+        if (parts.size() == 4 && m_StarCoreDisplayModeCallback) {
+            m_StarCoreDisplayModeCallback(parts[0], parts[1].toInt(), parts[2].toInt(), parts[3].toInt());
+        }
+        return;
+    }
+    if (item.action == MenuAction::StarCoreSetDisplayScale) {
+        beginInteraction();
+        const int sep = payload.lastIndexOf(QLatin1Char('|'));
+        if (sep > 0 && m_StarCoreDisplayScaleCallback) {
+            m_StarCoreDisplayScaleCallback(payload.left(sep), payload.mid(sep + 1).toInt());
         }
         return;
     }

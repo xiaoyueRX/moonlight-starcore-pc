@@ -71,6 +71,13 @@
 #define SER_SHORTCUTMINIMIZE "shortcutminimize"
 #define SER_SHORTCUTFULLSCREEN "shortcutfullscreen"
 #define SER_SHORTCUTUNGRAB "shortcutungrab"
+#define SER_STARCOREAUTOCLIPBOARD "starcoreautoclipboard"
+#define SER_SHORTCUTQUITKEY "shortcutquitkey"
+#define SER_SHORTCUTSTATSKEY "shortcutstatskey"
+#define SER_SHORTCUTMOUSEKEY "shortcutmousekey"
+#define SER_SHORTCUTMINIMIZEKEY "shortcutminimizekey"
+#define SER_SHORTCUTFULLSCREENKEY "shortcutfullscreenkey"
+#define SER_SHORTCUTUNGRABKEY "shortcutungrabkey"
 #define SER_SWAPMOUSEBUTTONS "swapmousebuttons"
 #define SER_SWAPWINALTKEYS "swapwinaltkeys"
 #define SER_MUTEONFOCUSLOSS "muteonfocusloss"
@@ -390,6 +397,13 @@ void StreamingPreferences::reload()
     shortcutMinimizeEnabled = settings.value(SER_SHORTCUTMINIMIZE, true).toBool();
     shortcutFullscreenEnabled = settings.value(SER_SHORTCUTFULLSCREEN, true).toBool();
     shortcutUngrabEnabled = settings.value(SER_SHORTCUTUNGRAB, true).toBool();
+    starCoreAutoClipboardSync = settings.value(SER_STARCOREAUTOCLIPBOARD, false).toBool();
+    shortcutQuitKey = settings.value(SER_SHORTCUTQUITKEY, QStringLiteral("Q")).toString();
+    shortcutStatsKey = settings.value(SER_SHORTCUTSTATSKEY, QStringLiteral("S")).toString();
+    shortcutMouseModeKey = settings.value(SER_SHORTCUTMOUSEKEY, QStringLiteral("M")).toString();
+    shortcutMinimizeKey = settings.value(SER_SHORTCUTMINIMIZEKEY, QStringLiteral("D")).toString();
+    shortcutFullscreenKey = settings.value(SER_SHORTCUTFULLSCREENKEY, QStringLiteral("X")).toString();
+    shortcutUngrabKey = settings.value(SER_SHORTCUTUNGRABKEY, QStringLiteral("Z")).toString();
     packetSize = settings.value(SER_PACKETSIZE, 0).toInt();
     swapMouseButtons = settings.value(SER_SWAPMOUSEBUTTONS, false).toBool();
     swapWinAltKeys = settings.value(SER_SWAPWINALTKEYS, false).toBool();
@@ -927,6 +941,13 @@ void StreamingPreferences::save()
     settings.setValue(SER_SHORTCUTMINIMIZE, shortcutMinimizeEnabled);
     settings.setValue(SER_SHORTCUTFULLSCREEN, shortcutFullscreenEnabled);
     settings.setValue(SER_SHORTCUTUNGRAB, shortcutUngrabEnabled);
+    settings.setValue(SER_STARCOREAUTOCLIPBOARD, starCoreAutoClipboardSync);
+    settings.setValue(SER_SHORTCUTQUITKEY, shortcutQuitKey);
+    settings.setValue(SER_SHORTCUTSTATSKEY, shortcutStatsKey);
+    settings.setValue(SER_SHORTCUTMOUSEKEY, shortcutMouseModeKey);
+    settings.setValue(SER_SHORTCUTMINIMIZEKEY, shortcutMinimizeKey);
+    settings.setValue(SER_SHORTCUTFULLSCREENKEY, shortcutFullscreenKey);
+    settings.setValue(SER_SHORTCUTUNGRABKEY, shortcutUngrabKey);
     settings.setValue(SER_AUDIOCFG, static_cast<int>(audioConfig));
     settings.setValue(SER_HDR, enableHdr);
     settings.setValue(SER_HDRMODE, static_cast<int>(hdrMode));

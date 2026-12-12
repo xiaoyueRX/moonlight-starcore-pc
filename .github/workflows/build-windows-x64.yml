@@ -55,6 +55,7 @@ jobs:
         shell: cmd
         run: |
           set "PATH=%QT_ROOT_DIR%\bin;%GITHUB_WORKSPACE%\scripts;%PATH%"
+          lrelease app\languages\qml_zh_CN.ts -qm app\languages\qml_zh_CN.qm
           call scripts\build-arch.bat Release x64
 
       - name: Upload Portable ZIP (Windows x64)

@@ -264,6 +264,9 @@ private:
     void refreshStarCoreDisplays();
     void applyStarCoreDisplaySwitch(const QString& deviceId);
     void applyStarCoreDisplayHdr(const QString& deviceId, bool enabled);
+    void applyStarCoreDisplayMode(const QString& deviceId, int width, int height, int refreshHz);
+    void applyStarCoreDisplayScale(const QString& deviceId, int percent);
+    void setupStarCoreAutoClipboardSync();
     void sendStarCoreClipboard();
     void pullStarCoreClipboard();
     void sendStarCoreFile();
@@ -495,6 +498,8 @@ private:
     std::mutex m_ClipboardHelperMutex;
     class ClipboardHelperClient*
         m_ClipboardHelper; // Protected from receive callbacks by m_ClipboardHelperMutex
+    QMetaObject::Connection m_StarCoreClipboardConn;
+    QString m_LastStarCoreClipboardText;
     std::mutex m_CursorUpdateMutex;
     std::shared_ptr<RemoteCursorUpdate> m_PendingCursorUpdate;
     bool m_CursorUpdateEventQueued = false;

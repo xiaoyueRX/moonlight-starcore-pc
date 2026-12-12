@@ -67,6 +67,8 @@ public:
         StarCoreRefreshDisplays,
         StarCoreSwitchDisplay,
         StarCoreToggleDisplayHdr,
+        StarCoreSetDisplayMode,
+        StarCoreSetDisplayScale,
         SelectRemoteUsbDevice,
         ReleaseRemoteUsbDevice,
         // Microphone
@@ -107,6 +109,12 @@ public:
         Error
     };
 
+    struct StarCoreDisplayModeOption {
+        int width = 0;
+        int height = 0;
+        int refreshHz = 0;
+    };
+
     struct StarCoreDisplayDevice {
         QString deviceId;
         QString name;
@@ -116,6 +124,12 @@ public:
         bool primary = false;
         bool hdrSupported = false;
         bool hdrEnabled = false;
+        int width = 0;
+        int height = 0;
+        int refreshHz = 0;
+        int scalePercent = 0;
+        std::vector<StarCoreDisplayModeOption> modes;
+        std::vector<int> scaleOptions;
     };
 
     struct RemoteUsbDevice {
@@ -139,6 +153,8 @@ public:
     using RemoteUsbReleaseCallback = std::function<void()>;
     using StarCoreDisplaySwitchCallback = std::function<void(const QString&)>;
     using StarCoreDisplayHdrCallback = std::function<void(const QString&, bool)>;
+    using StarCoreDisplayModeCallback = std::function<void(const QString&, int, int, int)>;
+    using StarCoreDisplayScaleCallback = std::function<void(const QString&, int)>;
     // Fired when a bitrate adjustment settles (debounced while scrubbing,
     // immediate for preset taps). The value is in kbps.
     using BitrateChangeCallback = std::function<void(int)>;
@@ -160,6 +176,12 @@ public:
     }
     void setStarCoreDisplayHdrCallback(StarCoreDisplayHdrCallback cb) {
         m_StarCoreDisplayHdrCallback = std::move(cb);
+    }
+    void setStarCoreDisplayModeCallback(StarCoreDisplayModeCallback cb) {
+        m_StarCoreDisplayModeCallback = std::move(cb);
+    }
+    void setStarCoreDisplayScaleCallback(StarCoreDisplayScaleCallback cb) {
+        m_StarCoreDisplayScaleCallback = std::move(cb);
     }
     void setBitrateChangeCallback(BitrateChangeCallback cb) {
         m_BitrateChangeCallback = std::move(cb);
@@ -360,6 +382,8 @@ private:
     RemoteUsbReleaseCallback m_RemoteUsbReleaseCallback;
     StarCoreDisplaySwitchCallback m_StarCoreDisplaySwitchCallback;
     StarCoreDisplayHdrCallback m_StarCoreDisplayHdrCallback;
+    StarCoreDisplayModeCallback m_StarCoreDisplayModeCallback;
+    StarCoreDisplayScaleCallback m_StarCoreDisplayScaleCallback;
     BitrateChangeCallback m_BitrateChangeCallback;
 
     // Bitrate slider state. m_BitrateKbps is the on-screen value;

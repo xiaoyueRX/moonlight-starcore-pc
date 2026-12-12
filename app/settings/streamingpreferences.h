@@ -300,6 +300,13 @@ public:
     Q_PROPERTY(bool shortcutMinimizeEnabled MEMBER shortcutMinimizeEnabled NOTIFY shortcutTogglesChanged)
     Q_PROPERTY(bool shortcutFullscreenEnabled MEMBER shortcutFullscreenEnabled NOTIFY shortcutTogglesChanged)
     Q_PROPERTY(bool shortcutUngrabEnabled MEMBER shortcutUngrabEnabled NOTIFY shortcutTogglesChanged)
+    Q_PROPERTY(bool starCoreAutoClipboardSync MEMBER starCoreAutoClipboardSync NOTIFY starCoreAutoClipboardSyncChanged)
+    Q_PROPERTY(QString shortcutQuitKey MEMBER shortcutQuitKey NOTIFY shortcutKeysChanged)
+    Q_PROPERTY(QString shortcutStatsKey MEMBER shortcutStatsKey NOTIFY shortcutKeysChanged)
+    Q_PROPERTY(QString shortcutMouseModeKey MEMBER shortcutMouseModeKey NOTIFY shortcutKeysChanged)
+    Q_PROPERTY(QString shortcutMinimizeKey MEMBER shortcutMinimizeKey NOTIFY shortcutKeysChanged)
+    Q_PROPERTY(QString shortcutFullscreenKey MEMBER shortcutFullscreenKey NOTIFY shortcutKeysChanged)
+    Q_PROPERTY(QString shortcutUngrabKey MEMBER shortcutUngrabKey NOTIFY shortcutKeysChanged)
     Q_PROPERTY(AudioConfig audioConfig MEMBER audioConfig NOTIFY audioConfigChanged)
     Q_PROPERTY(VideoCodecConfig videoCodecConfig READ selectedVideoCodec WRITE setVideoCodecConfig
                    NOTIFY videoCodecConfigChanged)
@@ -416,6 +423,13 @@ public:
     bool shortcutMinimizeEnabled;
     bool shortcutFullscreenEnabled;
     bool shortcutUngrabEnabled;
+    bool starCoreAutoClipboardSync;
+    QString shortcutQuitKey;
+    QString shortcutStatsKey;
+    QString shortcutMouseModeKey;
+    QString shortcutMinimizeKey;
+    QString shortcutFullscreenKey;
+    QString shortcutUngrabKey;
     bool swapMouseButtons;
     bool swapWinAltKeys;
     bool muteOnFocusLoss;
@@ -515,6 +529,8 @@ signals:
     void starCoreVirtualDisplayModeChanged();
     void customSubnetsChanged();
     void shortcutTogglesChanged();
+    void starCoreAutoClipboardSyncChanged();
+    void shortcutKeysChanged();
     void mouseButtonsChanged();
     void swapWinAltKeysChanged();
     void muteOnFocusLossChanged();
