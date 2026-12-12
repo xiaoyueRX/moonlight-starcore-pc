@@ -24,6 +24,7 @@
 #include <Windows.h>
 #include <Imm.h>
 #include <shellapi.h>
+#include <shellapi.h>
 #include <Shobjidl.h>
 #include <propkey.h>
 #pragma comment(lib, "imm32.lib")
