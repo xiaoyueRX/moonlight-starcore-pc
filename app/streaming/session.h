@@ -266,6 +266,8 @@ private:
     void applyStarCoreDisplayHdr(const QString& deviceId, bool enabled);
     void sendStarCoreClipboard();
     void pullStarCoreClipboard();
+    void sendStarCoreFile();
+    void downloadStarCoreFile();
     bool openFileMappingMountPath();
 #ifdef MOONLIGHT_ENABLE_FUNCTION_TESTS
     void restoreCaptureAfterStylusReplayPanel();

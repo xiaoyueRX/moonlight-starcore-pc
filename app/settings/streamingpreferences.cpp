@@ -62,6 +62,8 @@
 #define SER_PACKETSIZE "packetsize"
 #define SER_DETECTNETBLOCKING "detectnetblocking"
 #define SER_SHOWPERFOVERLAY "showperfoverlay"
+#define SER_COMPACTPERFOVERLAY "compactperfoverlay"
+#define SER_STARCOREVDDMODE "starcorevddmode"
 #define SER_SWAPMOUSEBUTTONS "swapmousebuttons"
 #define SER_SWAPWINALTKEYS "swapwinaltkeys"
 #define SER_MUTEONFOCUSLOSS "muteonfocusloss"
@@ -372,6 +374,8 @@ void StreamingPreferences::reload()
     gamepadMouse = settings.value(SER_GAMEPADMOUSE, true).toBool();
     detectNetworkBlocking = settings.value(SER_DETECTNETBLOCKING, true).toBool();
     showPerformanceOverlay = settings.value(SER_SHOWPERFOVERLAY, false).toBool();
+    compactPerformanceOverlay = settings.value(SER_COMPACTPERFOVERLAY, false).toBool();
+    starCoreVirtualDisplayMode = settings.value(SER_STARCOREVDDMODE, -1).toInt();
     packetSize = settings.value(SER_PACKETSIZE, 0).toInt();
     swapMouseButtons = settings.value(SER_SWAPMOUSEBUTTONS, false).toBool();
     swapWinAltKeys = settings.value(SER_SWAPWINALTKEYS, false).toBool();
@@ -900,6 +904,8 @@ void StreamingPreferences::save()
     settings.setValue(SER_PACKETSIZE, packetSize);
     settings.setValue(SER_DETECTNETBLOCKING, detectNetworkBlocking);
     settings.setValue(SER_SHOWPERFOVERLAY, showPerformanceOverlay);
+    settings.setValue(SER_COMPACTPERFOVERLAY, compactPerformanceOverlay);
+    settings.setValue(SER_STARCOREVDDMODE, starCoreVirtualDisplayMode);
     settings.setValue(SER_AUDIOCFG, static_cast<int>(audioConfig));
     settings.setValue(SER_HDR, enableHdr);
     settings.setValue(SER_HDRMODE, static_cast<int>(hdrMode));

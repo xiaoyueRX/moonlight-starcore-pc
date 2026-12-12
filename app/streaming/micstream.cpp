@@ -13,6 +13,8 @@
 #include <QQueue>
 #include <QThread>
 #include <QTimer>
+#include <QUdpSocket>
+#include <QtEndian>
 
 extern "C" {
 #include <Input.h>
@@ -49,8 +51,16 @@ public:
           m_idleLoops(0),
           m_droppedPcmFrames(0),
           m_droppedOpusFrames(0),
-          m_maxAudioCallbackMs(0)
+          m_maxAudioCallbackMs(0),
+          m_udpSocket(nullptr),
+          m_starCoreSeq(0),
+          m_starCoreTs(0)
     {
+    }
+
+    void setStarCoreConfig(const StarCoreMicConfig& config)
+    {
+        m_starCoreConfig = config;
     }
 
     bool start()
@@ -110,12 +120,20 @@ public:
         qInfo() << "[MicStream] Audio device initialized successfully";
         connect(m_audioDevice, &QIODevice::readyRead, this, &MicStreamWorker::onAudio);
 
-        if (initializeMicrophoneStream() != 0) {
-            qWarning() << "[MicStream] initializeMicrophoneStream failed";
-            cleanupAudioResources();
-            return false;
+        if (m_starCoreConfig.enabled) {
+            m_udpSocket = new QUdpSocket(this);
+            m_starCoreSeq = 0;
+            m_starCoreTs = 0;
+            qInfo() << "[MicStream] StarCore UDP uplink ready ->"
+                    << m_starCoreConfig.hostAddress.toString() << ":" << m_starCoreConfig.port;
+        } else {
+            if (initializeMicrophoneStream() != 0) {
+                qWarning() << "[MicStream] initializeMicrophoneStream failed";
+                cleanupAudioResources();
+                return false;
+            }
+            m_streamInitialized = true;
         }
-        m_streamInitialized = true;
 
         resetStatistics();
         m_partialBuffer.clear();
@@ -149,6 +167,11 @@ public:
         logSummary();
         cleanupAudioResources();
 
+        if (m_udpSocket) {
+            m_udpSocket->close();
+            delete m_udpSocket;
+            m_udpSocket = nullptr;
+        }
         if (m_streamInitialized) {
             destroyMicrophoneStream();
             m_streamInitialized = false;
@@ -259,13 +282,32 @@ private:
             QByteArray opus = m_queue.dequeue();
             int opusLen = opus.size();
 
-            opus.resize(((opusLen + 15) / 16) * 16);
-            int rc = sendMicrophoneOpusData(reinterpret_cast<const unsigned char*>(opus.data()), opusLen);
-            if (rc < 0) {
-                qWarning() << "[MicStream] sendMicrophoneOpusData failed rc=" << rc;
+            if (m_starCoreConfig.enabled && m_udpSocket && m_starCoreConfig.token.size() == 16) {
+                QByteArray pkt(32 + opusLen, Qt::Uninitialized);
+                uchar* hdr = reinterpret_cast<uchar*>(pkt.data());
+                qToBigEndian<quint32>(m_starCoreConfig.sessionId, hdr + 0);
+                qToBigEndian<quint32>(m_starCoreSeq++, hdr + 4);
+                qToBigEndian<quint32>(m_starCoreTs, hdr + 8);
+                m_starCoreTs += PCM_FRAME_SAMPLES;
+                memcpy(hdr + 12, m_starCoreConfig.token.constData(), 16);
+                hdr[28] = 1; // AXI_MIC_PAYLOAD_OPUS
+                hdr[29] = 0;
+                qToBigEndian<quint16>(static_cast<quint16>(opusLen), hdr + 30);
+                memcpy(pkt.data() + 32, opus.constData(), opusLen);
+                qint64 sent = m_udpSocket->writeDatagram(pkt, m_starCoreConfig.hostAddress, m_starCoreConfig.port);
+                if (sent > 0) {
+                    m_sentPackets++;
+                    m_sentBytes += opusLen;
+                }
             } else {
-                m_sentPackets++;
-                m_sentBytes += opusLen;
+                opus.resize(((opusLen + 15) / 16) * 16);
+                int rc = sendMicrophoneOpusData(reinterpret_cast<const unsigned char*>(opus.data()), opusLen);
+                if (rc < 0) {
+                    qWarning() << "[MicStream] sendMicrophoneOpusData failed rc=" << rc;
+                } else {
+                    m_sentPackets++;
+                    m_sentBytes += opusLen;
+                }
             }
             processedFrames++;
         }
@@ -317,6 +359,10 @@ private:
     int m_droppedOpusFrames;
     qint64 m_maxAudioCallbackMs;
     QByteArray m_partialBuffer;
+    StarCoreMicConfig m_starCoreConfig;
+    QUdpSocket *m_udpSocket;
+    quint32 m_starCoreSeq;
+    quint32 m_starCoreTs;
 };
 
 MicStream::MicStream(QObject *parent)
@@ -329,6 +375,11 @@ MicStream::MicStream(QObject *parent)
 MicStream::~MicStream()
 {
     stop();
+}
+
+void MicStream::setStarCoreConfig(const StarCoreMicConfig& config)
+{
+    m_starCoreConfig = config;
 }
 
 bool MicStream::start()
@@ -346,6 +397,7 @@ bool MicStream::start()
     QThread *thread = new QThread(this);
     thread->setObjectName("Microphone Streaming Thread");
     MicStreamWorker *worker = new MicStreamWorker();
+    worker->setStarCoreConfig(m_starCoreConfig);
     worker->moveToThread(thread);
     connect(thread, &QThread::finished, worker, &QObject::deleteLater);
     thread->start();

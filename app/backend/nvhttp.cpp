@@ -224,7 +224,8 @@ void NvHTTP::startApp(QString verb, bool isGfe, int appId, PSTREAM_CONFIGURATION
                       bool persistGameControllersOnDisconnect, QString& rtspSessionUrl,
                       int screenCombinationMode, const std::optional<bool>& useVdd,
                       const QString& displayName, RemoteStreamConfig& remoteStreamConfig,
-                      HostPhysicalDisplayMode physicalDisplayMode)
+                      HostPhysicalDisplayMode physicalDisplayMode,
+                      int starCoreVirtualDisplayMode)
 {
     int riKeyId;
 
@@ -291,6 +292,9 @@ void NvHTTP::startApp(QString verb, bool isGfe, int appId, PSTREAM_CONFIGURATION
         if (!displayName.isEmpty()) {
             query += "&display_name=" + QString::fromLatin1(QUrl::toPercentEncoding(displayName));
         }
+    }
+    if (starCoreVirtualDisplayMode >= 0 && starCoreVirtualDisplayMode <= 2) {
+        query += "&virtualDisplay=" + QString::number(starCoreVirtualDisplayMode);
     } else {
         // An older host silently ignores unknown launch parameters. Recheck the paired
         // host before starting or resuming a stream that depends on this extension.
@@ -976,7 +980,8 @@ NvHTTP::openStarCoreConnection(QString command,
                                const QByteArray& contentType,
                                bool post,
                                int timeoutMs,
-                               NvLogLevel logLevel)
+                               NvLogLevel logLevel,
+                               const QString& extraQuery)
 {
     if (m_ReconnectBudget && m_ReconnectBudget->stopped()) {
         throw QtNetworkReplyException(QNetworkReply::OperationCanceledError, "Reconnect stopped");
@@ -985,7 +990,11 @@ NvHTTP::openStarCoreConnection(QString command,
 
     QUrl url(m_BaseUrlHttps);
     url.setPath("/" + command);
-    url.setQuery("uniqueid=" + (m_UseTrueUid ? IdentityManager::get()->getUniqueId() : QStringLiteral("0123456789ABCDEF")));
+    QString q = "uniqueid=" + (m_UseTrueUid ? IdentityManager::get()->getUniqueId() : QStringLiteral("0123456789ABCDEF"));
+    if (!extraQuery.isEmpty()) {
+        q += "&" + extraQuery;
+    }
+    url.setQuery(q);
 
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
@@ -1124,6 +1133,128 @@ NvHTTP::setStarCoreClipboardText(const QString& text, int timeoutMs)
         QByteArrayLiteral("text/plain; charset=utf-8"),
         true,
         timeoutMs);
+    reply->readAll();
+    delete reply;
+}
+
+NvHTTP::StarCoreMicUplinkInfo
+NvHTTP::getStarCoreMicUplink(int timeoutMs)
+{
+    StarCoreMicUplinkInfo info;
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("mic-uplink"), QByteArray(), QByteArray(), false, timeoutMs);
+    QString xml = QString::fromUtf8(reply->readAll());
+    delete reply;
+
+    verifyResponseStatus(xml);
+    info.enabled = getXmlString(xml, QStringLiteral("axiMicEnabled")).toInt() == 1;
+    info.port = static_cast<uint16_t>(getXmlString(xml, QStringLiteral("axiMicPort")).toUInt());
+    info.sessionId = getXmlString(xml, QStringLiteral("axiMicSessionId")).toUInt();
+    info.token = QByteArray::fromHex(getXmlString(xml, QStringLiteral("axiMicToken")).toLatin1());
+    return info;
+}
+
+QJsonObject
+NvHTTP::getStarCoreFileInfo(int timeoutMs)
+{
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("file-transfer"), QByteArray(), QByteArray(), false, timeoutMs,
+        NvLogLevel::NVLL_ERROR, QStringLiteral("action=info"));
+    QByteArray response = reply->readAll();
+    delete reply;
+    QJsonParseError err;
+    QJsonDocument doc = QJsonDocument::fromJson(response, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        throw GfeHttpResponseException(-1, "Malformed StarCore file-transfer info JSON");
+    }
+    return doc.object();
+}
+
+QJsonObject
+NvHTTP::listStarCoreFiles(int shareId, const QString& relativePath, int offset, int timeoutMs)
+{
+    QString eq = QStringLiteral("action=list&share=%1&path=%2&offset=%3")
+                     .arg(shareId)
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(relativePath)))
+                     .arg(offset);
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("file-transfer"), QByteArray(), QByteArray(), false, timeoutMs,
+        NvLogLevel::NVLL_ERROR, eq);
+    QByteArray response = reply->readAll();
+    delete reply;
+    QJsonParseError err;
+    QJsonDocument doc = QJsonDocument::fromJson(response, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        throw GfeHttpResponseException(-1, "Malformed StarCore file-transfer list JSON");
+    }
+    return doc.object();
+}
+
+QByteArray
+NvHTTP::readStarCoreFileChunk(int shareId, const QString& relativePath, const QString& version,
+                              quint64 offset, quint64 size, int timeoutMs)
+{
+    QString eq = QStringLiteral("action=read&share=%1&path=%2&version=%3&offset=%4&size=%5")
+                     .arg(shareId)
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(relativePath)))
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(version)))
+                     .arg(offset)
+                     .arg(size);
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("file-transfer"), QByteArray(), QByteArray(), false, timeoutMs,
+        NvLogLevel::NVLL_ERROR, eq);
+    QByteArray bytes = reply->readAll();
+    delete reply;
+    return bytes;
+}
+
+void
+NvHTTP::beginStarCoreFileUpload(const QString& transferId, const QString& fileName, quint64 totalSize, int timeoutMs)
+{
+    QString eq = QStringLiteral("action=begin&id=%1&name=%2&size=%3")
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(transferId)))
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(fileName)))
+                     .arg(totalSize);
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("file-transfer"), QByteArray(), QByteArrayLiteral("application/octet-stream"),
+        true, timeoutMs, NvLogLevel::NVLL_ERROR, eq);
+    reply->readAll();
+    delete reply;
+}
+
+void
+NvHTTP::writeStarCoreFileChunk(const QString& transferId, quint64 offset, const QByteArray& bytes, int timeoutMs)
+{
+    QString eq = QStringLiteral("action=write&id=%1&offset=%2")
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(transferId)))
+                     .arg(offset);
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("file-transfer"), bytes, QByteArrayLiteral("application/octet-stream"),
+        true, timeoutMs, NvLogLevel::NVLL_ERROR, eq);
+    reply->readAll();
+    delete reply;
+}
+
+void
+NvHTTP::finishStarCoreFileUpload(const QString& transferId, int timeoutMs)
+{
+    QString eq = QStringLiteral("action=finish&id=%1")
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(transferId)));
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("file-transfer"), QByteArray(), QByteArrayLiteral("application/octet-stream"),
+        true, timeoutMs, NvLogLevel::NVLL_ERROR, eq);
+    reply->readAll();
+    delete reply;
+}
+
+void
+NvHTTP::abortStarCoreFileUpload(const QString& transferId, int timeoutMs)
+{
+    QString eq = QStringLiteral("action=abort&id=%1")
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(transferId)));
+    QNetworkReply* reply = openStarCoreConnection(
+        QStringLiteral("file-transfer"), QByteArray(), QByteArrayLiteral("application/octet-stream"),
+        true, timeoutMs, NvLogLevel::NVLL_ERROR, eq);
     reply->readAll();
     delete reply;
 }

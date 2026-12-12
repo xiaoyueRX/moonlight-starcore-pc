@@ -856,6 +856,23 @@ void FFmpegVideoDecoder::stringifyVideoStats(VIDEO_STATS &stats, char *output, i
     // Start with an empty string
     output[offset] = 0;
 
+    if (StreamingPreferences::get()->compactPerformanceOverlay) {
+        double bandwidthMbps = m_BandwidthMeter.update(LiGetRTPVideoBytesReceived(), LiGetMicroseconds());
+        double lossPct = stats.totalFrames ? (double)stats.networkDroppedFrames / stats.totalFrames * 100.0 : 0.0;
+        double decMs = stats.decodedFrames ? (double)(stats.totalDecodeTimeUs / 1000.0) / stats.decodedFrames : 0.0;
+        double renMs = stats.renderedFrames ? (double)(stats.totalRenderTimeUs / 1000.0) / stats.renderedFrames : 0.0;
+        if (!std::isnan(bandwidthMbps)) {
+            snprintf(output, length,
+                     "**%.1f** FPS | **%.1f** Mbps | RTT **%u**ms | 丢帧 **%.1f%%** | 解码 **%.2f**ms · 渲染 **%.2f**ms",
+                     stats.renderedFps, bandwidthMbps, stats.lastRtt, lossPct, decMs, renMs);
+        } else {
+            snprintf(output, length,
+                     "**%.1f** FPS | RTT **%u**ms | 丢帧 **%.1f%%** | 解码 **%.2f**ms · 渲染 **%.2f**ms",
+                     stats.renderedFps, stats.lastRtt, lossPct, decMs, renMs);
+        }
+        return;
+    }
+
     switch (m_VideoFormat)
     {
     case VIDEO_FORMAT_H264:

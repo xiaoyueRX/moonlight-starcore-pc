@@ -62,6 +62,8 @@ public:
         ShowHostFiles,
         StarCoreSendClipboard,
         StarCorePullClipboard,
+        StarCoreSendFile,
+        StarCoreDownloadFile,
         StarCoreRefreshDisplays,
         StarCoreSwitchDisplay,
         StarCoreToggleDisplayHdr,

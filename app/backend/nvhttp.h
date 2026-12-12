@@ -200,7 +200,8 @@ public:
              bool localAudio, int gamepadMask, bool persistGameControllersOnDisconnect,
              QString& rtspSessionUrl, int screenCombinationMode, const std::optional<bool>& useVdd,
              const QString& displayName, RemoteStreamConfig& remoteStreamConfig,
-             HostPhysicalDisplayMode physicalDisplayMode = HostPhysicalDisplayMode::FollowHost);
+             HostPhysicalDisplayMode physicalDisplayMode = HostPhysicalDisplayMode::FollowHost,
+             int starCoreVirtualDisplayMode = -1);
 
     QVector<NvApp>
     getAppList();
@@ -222,6 +223,36 @@ public:
     void
     setStarCoreClipboardText(const QString& text,
                              int timeoutMs = 3000);
+
+    struct StarCoreMicUplinkInfo {
+        bool enabled = false;
+        uint16_t port = 0;
+        uint32_t sessionId = 0;
+        QByteArray token;
+    };
+    StarCoreMicUplinkInfo
+    getStarCoreMicUplink(int timeoutMs = 2000);
+
+    QJsonObject
+    getStarCoreFileInfo(int timeoutMs = 3000);
+
+    QJsonObject
+    listStarCoreFiles(int shareId, const QString& relativePath, int offset = 0, int timeoutMs = 4000);
+
+    QByteArray
+    readStarCoreFileChunk(int shareId, const QString& relativePath, const QString& version, quint64 offset, quint64 size, int timeoutMs = 10000);
+
+    void
+    beginStarCoreFileUpload(const QString& transferId, const QString& fileName, quint64 totalSize, int timeoutMs = 4000);
+
+    void
+    writeStarCoreFileChunk(const QString& transferId, quint64 offset, const QByteArray& bytes, int timeoutMs = 10000);
+
+    void
+    finishStarCoreFileUpload(const QString& transferId, int timeoutMs = 5000);
+
+    void
+    abortStarCoreFileUpload(const QString& transferId, int timeoutMs = 2000);
 
     QImage
     getBoxArt(int appId);
@@ -252,7 +283,8 @@ private:
                            const QByteArray& contentType,
                            bool post,
                            int timeoutMs,
-                           NvLogLevel logLevel = NvLogLevel::NVLL_ERROR);
+                           NvLogLevel logLevel = NvLogLevel::NVLL_ERROR,
+                           const QString& extraQuery = QString());
 
     QNetworkReply*
     openJsonConnection(QUrl baseUrl,

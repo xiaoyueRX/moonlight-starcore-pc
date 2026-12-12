@@ -917,6 +917,29 @@ Column {
             checked: StreamingPreferences.showPerformanceOverlay
             onToggled: function(value) { StreamingPreferences.showPerformanceOverlay = value }
         }
+
+        ToggleRow {
+            title: qsTr("Compact performance stats HUD")
+            searchKeywords: "Compact performance stats HUD"
+            description: qsTr("Display a concise single-line performance overlay instead of the full multi-line metrics.")
+            checked: StreamingPreferences.compactPerformanceOverlay
+            onToggled: function(value) { StreamingPreferences.compactPerformanceOverlay = value }
+        }
+
+        ChoiceRow {
+            title: qsTr("StarCore virtual display mode")
+            searchKeywords: "StarCore virtual display mode"
+            description: qsTr("Override virtual display behavior when launching a stream on a StarCore host.")
+            selectedValue: StreamingPreferences.starCoreVirtualDisplayMode
+            onValueActivated: function(value) { StreamingPreferences.starCoreVirtualDisplayMode = value }
+
+            model: ListModel {
+                ListElement { text: qsTr("Follow host setting"); val: -1 }
+                ListElement { text: qsTr("Disabled (physical only)"); val: 0 }
+                ListElement { text: qsTr("Extend desktop"); val: 1 }
+                ListElement { text: qsTr("Virtual display only"); val: 2 }
+            }
+        }
     }
 
     SettingsCard {

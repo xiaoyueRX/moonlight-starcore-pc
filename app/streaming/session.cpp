@@ -93,6 +93,16 @@
 #include <QJsonArray>
 #include <QPointer>
 #include <QTimer>
+#include <QComboBox>
+#include <QDialog>
+#include <QFile>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QHostAddress>
+#include <QLabel>
+#include <QListWidget>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <QCursor>
 #include <QProcess>
 #include <QScreen>
@@ -3246,6 +3256,12 @@ void Session::dispatchQtMenuAction(OverlayMenuPanel::MenuAction action)
     case OverlayMenuPanel::MenuAction::StarCorePullClipboard:
         pullStarCoreClipboard();
         return;
+    case OverlayMenuPanel::MenuAction::StarCoreSendFile:
+        sendStarCoreFile();
+        return;
+    case OverlayMenuPanel::MenuAction::StarCoreDownloadFile:
+        downloadStarCoreFile();
+        return;
     case OverlayMenuPanel::MenuAction::StarCoreRefreshDisplays:
         refreshStarCoreDisplays();
         return;
@@ -4583,7 +4599,8 @@ bool Session::startConnectionAsync(const ReconnectBudget* budget)
                       m_Preferences->playAudioOnHost, m_InputHandler->getAttachedGamepadMask(),
                       !m_Preferences->multiController, rtspSessionUrl,
                       m_Preferences->screenCombinationMode, m_LaunchUseVdd, m_LaunchDisplayName,
-                      remoteStreamConfig, hostConnectionInfo.physicalDisplayMode);
+                      remoteStreamConfig, hostConnectionInfo.physicalDisplayMode,
+                      m_Preferences->starCoreVirtualDisplayMode);
 
         try {
             updateHostConnectionInfoFromServerInfo(http.getServerInfo(NvHTTP::NVLL_NONE, true),
@@ -6402,12 +6419,38 @@ DispatchDeferredCleanup:
 #ifndef STEAM_LINK
 void Session::startMicrophone()
 {
-    if (!m_MicStream) {
-        m_MicStream = new MicStream(this);
-        if (!m_MicStream->start()) {
-            delete m_MicStream;
-            m_MicStream = nullptr;
+    if (m_MicStream) {
+        return;
+    }
+
+    StarCoreMicConfig scMicConfig;
+    if (m_Computer) {
+        try {
+            NvHTTP http(m_Computer);
+            auto info = http.getStarCoreMicUplink(1500);
+            if (info.enabled && info.port > 0 && info.token.size() == 16) {
+                QHostAddress hostAddr(m_Computer->activeAddress.address());
+                if (!hostAddr.isNull()) {
+                    scMicConfig.enabled = true;
+                    scMicConfig.hostAddress = hostAddr;
+                    scMicConfig.port = info.port;
+                    scMicConfig.sessionId = info.sessionId;
+                    scMicConfig.token = info.token;
+                    qInfo() << "[MicStream] Detected StarCore /mic-uplink on port" << info.port;
+                }
+            }
+        } catch (const std::exception& e) {
+            qInfo() << "[MicStream] StarCore /mic-uplink not active, using standard uplink:" << e.what();
         }
+    }
+
+    m_MicStream = new MicStream(this);
+    if (scMicConfig.enabled) {
+        m_MicStream->setStarCoreConfig(scMicConfig);
+    }
+    if (!m_MicStream->start()) {
+        delete m_MicStream;
+        m_MicStream = nullptr;
     }
 }
 
@@ -6663,4 +6706,232 @@ void Session::pullStarCoreClipboard()
             }
         }, Qt::QueuedConnection);
     });
+}
+
+void Session::sendStarCoreFile()
+{
+    if (!m_Computer) {
+        return;
+    }
+    const QString localPath = QFileDialog::getOpenFileName(
+        nullptr, tr("Select file to send to StarCore host"));
+    if (localPath.isEmpty()) {
+        return;
+    }
+
+    QFileInfo fi(localPath);
+    if (!fi.exists() || !fi.isFile()) {
+        showStreamingToast(tr("Selected path is not a valid file"), 2500);
+        return;
+    }
+
+    const NvAddress addr = m_Computer->activeAddress;
+    const uint16_t httpsPort = m_Computer->activeHttpsPort;
+    const QSslCertificate cert = m_Computer->serverCert;
+    const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+    const QString uuid = m_Computer->uuid;
+    const QString fileName = fi.fileName();
+    const quint64 totalSize = static_cast<quint64>(fi.size());
+    QPointer<Session> self(this);
+
+    showStreamingToast(tr("Uploading %1...").arg(fileName), 2500);
+    QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid, localPath, fileName, totalSize]() {
+        bool ok = false;
+        QString err;
+        const QString transferId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        try {
+            QFile f(localPath);
+            if (!f.open(QIODevice::ReadOnly)) {
+                throw std::runtime_error("Failed to open local file");
+            }
+            NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+            http.beginStarCoreFileUpload(transferId, fileName, totalSize, 4000);
+            constexpr qint64 kChunkSize = 512 * 1024;
+            quint64 offset = 0;
+            while (!f.atEnd()) {
+                QByteArray chunk = f.read(kChunkSize);
+                if (chunk.isEmpty() && f.error() != QFile::NoError) {
+                    throw std::runtime_error("Failed to read local file");
+                }
+                http.writeStarCoreFileChunk(transferId, offset, chunk, 15000);
+                offset += static_cast<quint64>(chunk.size());
+            }
+            http.finishStarCoreFileUpload(transferId, 5000);
+            ok = true;
+        } catch (const std::exception& e) {
+            err = QString::fromUtf8(e.what());
+            try {
+                NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+                http.abortStarCoreFileUpload(transferId, 2000);
+            } catch (...) {}
+        }
+
+        if (!self) { return; }
+        QMetaObject::invokeMethod(self.data(), [self, ok, fileName, err]() {
+            if (!self) { return; }
+            self->showStreamingToast(
+                ok ? tr("Uploaded %1 to StarCore host").arg(fileName)
+                   : tr("Upload failed: %1").arg(err), 3000);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::downloadStarCoreFile()
+{
+    if (!m_Computer) {
+        return;
+    }
+
+    QJsonObject info;
+    try {
+        NvHTTP http(m_Computer);
+        info = http.getStarCoreFileInfo(3000);
+    } catch (const std::exception& e) {
+        showStreamingToast(tr("StarCore file transfer unavailable: %1").arg(QString::fromUtf8(e.what())), 3000);
+        return;
+    }
+
+    const QJsonArray shares = info.value(QStringLiteral("shares")).toArray();
+    if (shares.isEmpty()) {
+        showStreamingToast(tr("No shared folders configured on StarCore host"), 2500);
+        return;
+    }
+
+    QDialog dlg;
+    dlg.setWindowTitle(tr("Download File from StarCore Host"));
+    dlg.resize(560, 440);
+
+    auto* layout = new QVBoxLayout(&dlg);
+    auto* topRow = new QHBoxLayout();
+    auto* shareCombo = new QComboBox(&dlg);
+    for (const QJsonValue& v : shares) {
+        const QJsonObject obj = v.toObject();
+        shareCombo->addItem(obj.value(QStringLiteral("name")).toString(),
+                            obj.value(QStringLiteral("id")).toInt());
+    }
+    auto* upBtn = new QPushButton(tr("Up"), &dlg);
+    auto* pathLabel = new QLabel(QStringLiteral("/"), &dlg);
+    topRow->addWidget(shareCombo);
+    topRow->addWidget(upBtn);
+    topRow->addWidget(pathLabel, 1);
+    layout->addLayout(topRow);
+
+    auto* list = new QListWidget(&dlg);
+    layout->addWidget(list, 1);
+
+    auto* bottomRow = new QHBoxLayout();
+    auto* dlBtn = new QPushButton(tr("Download Selected"), &dlg);
+    auto* closeBtn = new QPushButton(tr("Close"), &dlg);
+    bottomRow->addStretch();
+    bottomRow->addWidget(dlBtn);
+    bottomRow->addWidget(closeBtn);
+    layout->addLayout(bottomRow);
+
+    QString currentPath;
+    auto loadDir = [&](const QString& relPath) {
+        currentPath = relPath;
+        pathLabel->setText(relPath.isEmpty() ? QStringLiteral("/") : QStringLiteral("/") + relPath);
+        list->clear();
+        try {
+            NvHTTP http(m_Computer);
+            const QJsonObject res = http.listStarCoreFiles(shareCombo->currentData().toInt(), relPath, 0, 4000);
+            const QJsonArray entries = res.value(QStringLiteral("entries")).toArray();
+            for (const QJsonValue& ev : entries) {
+                const QJsonObject e = ev.toObject();
+                const bool isDir = e.value(QStringLiteral("directory")).toBool(false);
+                const QString name = e.value(QStringLiteral("name")).toString();
+                const quint64 sz = static_cast<quint64>(e.value(QStringLiteral("size")).toInteger(0));
+                auto* item = new QListWidgetItem(
+                    isDir ? QStringLiteral("[DIR] %1").arg(name)
+                          : QStringLiteral("%1 (%2 KB)").arg(name).arg((sz + 1023) / 1024),
+                    list);
+                item->setData(Qt::UserRole, e.value(QStringLiteral("path")).toString());
+                item->setData(Qt::UserRole + 1, isDir);
+                item->setData(Qt::UserRole + 2, e.value(QStringLiteral("version")).toString());
+                item->setData(Qt::UserRole + 3, QVariant::fromValue(sz));
+                item->setData(Qt::UserRole + 4, name);
+            }
+        } catch (const std::exception& e) {
+            showStreamingToast(tr("Failed to list host files: %1").arg(QString::fromUtf8(e.what())), 2500);
+        }
+    };
+
+    QObject::connect(shareCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg, [&](int) {
+        loadDir(QString());
+    });
+    QObject::connect(upBtn, &QPushButton::clicked, &dlg, [&]() {
+        if (currentPath.isEmpty()) return;
+        const int slash = currentPath.lastIndexOf(QLatin1Char('/'));
+        loadDir(slash > 0 ? currentPath.left(slash) : QString());
+    });
+    QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg, [&](QListWidgetItem* item) {
+        if (item && item->data(Qt::UserRole + 1).toBool()) {
+            loadDir(item->data(Qt::UserRole).toString());
+        }
+    });
+    QObject::connect(closeBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    QObject::connect(dlBtn, &QPushButton::clicked, &dlg, [&]() {
+        QListWidgetItem* item = list->currentItem();
+        if (!item || item->data(Qt::UserRole + 1).toBool()) {
+            return;
+        }
+        const int shareId = shareCombo->currentData().toInt();
+        const QString relPath = item->data(Qt::UserRole).toString();
+        const QString version = item->data(Qt::UserRole + 2).toString();
+        const quint64 totalSize = item->data(Qt::UserRole + 3).toULongLong();
+        const QString fileName = item->data(Qt::UserRole + 4).toString();
+
+        const QString savePath = QFileDialog::getSaveFileName(&dlg, tr("Save Downloaded File"), fileName);
+        if (savePath.isEmpty()) {
+            return;
+        }
+        dlg.accept();
+
+        const NvAddress addr = m_Computer->activeAddress;
+        const uint16_t httpsPort = m_Computer->activeHttpsPort;
+        const QSslCertificate cert = m_Computer->serverCert;
+        const bool useTrueUid = !m_Computer->isNvidiaServerSoftware;
+        const QString uuid = m_Computer->uuid;
+        QPointer<Session> self(this);
+
+        showStreamingToast(tr("Downloading %1...").arg(fileName), 2500);
+        QThreadPool::globalInstance()->start([self, addr, httpsPort, cert, useTrueUid, uuid, shareId, relPath, version, totalSize, savePath, fileName]() {
+            bool ok = false;
+            QString err;
+            try {
+                QFile out(savePath);
+                if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    throw std::runtime_error("Failed to open destination file");
+                }
+                NvHTTP http(addr, httpsPort, cert, useTrueUid, nullptr, uuid);
+                constexpr quint64 kChunkSize = 512 * 1024;
+                quint64 offset = 0;
+                while (offset < totalSize || totalSize == 0) {
+                    const quint64 endOffset = totalSize == 0 ? 0 : qMin(totalSize, offset + kChunkSize);
+                    QByteArray chunk = http.readStarCoreFileChunk(shareId, relPath, version, offset, endOffset, 15000);
+                    if (!chunk.isEmpty()) {
+                        out.write(chunk);
+                        offset += static_cast<quint64>(chunk.size());
+                    }
+                    if (chunk.isEmpty() || totalSize == 0 || offset >= totalSize) {
+                        break;
+                    }
+                }
+                ok = true;
+            } catch (const std::exception& e) {
+                err = QString::fromUtf8(e.what());
+            }
+
+            if (!self) { return; }
+            QMetaObject::invokeMethod(self.data(), [self, ok, fileName, err]() {
+                if (!self) { return; }
+                self->showStreamingToast(
+                    ok ? tr("Downloaded %1").arg(fileName)
+                       : tr("Download failed: %1").arg(err), 3000);
+            }, Qt::QueuedConnection);
+        });
+    });
+
+    loadDir(QString());
+    dlg.exec();
 }

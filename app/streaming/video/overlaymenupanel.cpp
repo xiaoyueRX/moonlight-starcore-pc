@@ -312,7 +312,11 @@ void OverlayMenuPanel::buildMenuLevels()
     shortcuts.items.push_back({tr("Send Clipboard (StarCore)"), QString(), MenuItemType::Action,
                                MenuAction::StarCoreSendClipboard, 0, true, false, false});
     shortcuts.items.push_back({tr("Pull Clipboard (StarCore)"), QString(), MenuItemType::Action,
-                               MenuAction::StarCorePullClipboard, 0, true, false, true});
+                               MenuAction::StarCorePullClipboard, 0, true, false, false});
+    shortcuts.items.push_back({tr("Send File to Host (StarCore)"), QString(), MenuItemType::Action,
+                               MenuAction::StarCoreSendFile, 0, true, false, false});
+    shortcuts.items.push_back({tr("Download File from Host (StarCore)"), QString(), MenuItemType::Action,
+                               MenuAction::StarCoreDownloadFile, 0, true, false, true});
     shortcuts.items.push_back({tr("Pointer Region Lock"), "Ctrl+Alt+Shift+L", MenuItemType::Action,
                                MenuAction::TogglePointerRegionLock, 0, true, false, false});
     m_MenuLevels.push_back(shortcuts);
